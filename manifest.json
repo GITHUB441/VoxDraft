@@ -3,9 +3,8 @@
   "name": "Voice Scribe",
   "version": "0.1.0",
   "minAppVersion": "1.5.0",
-  "description": "语音录制 → 识别 → AI 润色 → 写入笔记，支持多家语音识别服务商和模型厂商。",
-  "author": "",
-  "authorUrl": "",
-  "fundingUrl": "",
+  "description": "Record your voice, transcribe it, polish the text with the AI model of your choice, and insert it at your cursor or into a new note.",
+  "author": "GITHUB441",
+  "authorUrl": "https://github.com/GITHUB441",
   "isDesktopOnly": false
 }

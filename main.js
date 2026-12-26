@@ -22,10 +22,10 @@ __export(main_exports, {
   default: () => VoiceScribePlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/ui/floating-recorder.ts
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/services/audio-recorder.ts
 var AudioRecorder = class {
@@ -1025,6 +1025,84 @@ async function fetchModelList(settings) {
   return models.sort();
 }
 
+// src/utils/voice-notes.ts
+var import_obsidian5 = require("obsidian");
+var AUDIO_EXTENSIONS = ["webm", "mp4", "ogg", "wav", "aac", "mp3"];
+var pad = (n) => n.toString().padStart(2, "0");
+function resolveFolder(setting) {
+  const normalized = normalizeFolder(setting);
+  return normalized === "." ? "" : normalized;
+}
+function normalizeFolder(setting) {
+  const trimmed = (setting != null ? setting : "").trim();
+  if (!trimmed)
+    return "";
+  return (0, import_obsidian5.normalizePath)(trimmed).replace(/^\/+|\/+$/g, "");
+}
+function dateFolder(root, fileDate) {
+  return root ? `${root}/${fileDate}` : fileDate;
+}
+function noteNumber(fileName) {
+  const match = fileName.match(/-(\d+)\.md$/);
+  return match ? parseInt(match[1], 10) : Number.MAX_SAFE_INTEGER;
+}
+function listVoiceNotes(vault, noteDir, fileDate) {
+  const folder = vault.getAbstractFileByPath(noteDir);
+  if (!(folder instanceof import_obsidian5.TFolder))
+    return [];
+  const pattern = new RegExp(`^${fileDate}-(\\d+)\\.md$`);
+  return folder.children.filter(
+    (child) => child instanceof import_obsidian5.TFile && pattern.test(child.name)
+  ).sort((a, b) => noteNumber(a.name) - noteNumber(b.name));
+}
+function isFree(vault, path, ownPath) {
+  const existing = vault.getAbstractFileByPath(path);
+  return !existing || existing.path === ownPath;
+}
+async function renumberVoiceNotes(vault, noteDir, audioDir, fileDate) {
+  const notes = listVoiceNotes(vault, noteDir, fileDate);
+  for (let i = 0; i < notes.length; i++) {
+    const note = notes[i];
+    const oldNumber = noteNumber(note.name);
+    const newNumber = i + 1;
+    if (oldNumber === newNumber)
+      continue;
+    const newNotePath = `${noteDir}/${fileDate}-${pad(newNumber)}.md`;
+    if (!isFree(vault, newNotePath, note.path))
+      break;
+    await vault.rename(note, newNotePath);
+    for (const ext of AUDIO_EXTENSIONS) {
+      const audio = vault.getAbstractFileByPath(
+        `${audioDir}/${fileDate}-${pad(oldNumber)}.${ext}`
+      );
+      if (!(audio instanceof import_obsidian5.TFile))
+        continue;
+      const newAudioPath = `${audioDir}/${fileDate}-${pad(newNumber)}.${ext}`;
+      if (isFree(vault, newAudioPath, audio.path)) {
+        await vault.rename(audio, newAudioPath);
+      }
+      break;
+    }
+  }
+}
+function findFreeBaseName(vault, noteDir, audioDir, fileDate, start) {
+  for (let n = Math.max(1, start); n < Math.max(1, start) + 1e4; n++) {
+    const base = `${fileDate}-${pad(n)}`;
+    const noteTaken = vault.getAbstractFileByPath(`${noteDir}/${base}.md`);
+    const audioTaken = AUDIO_EXTENSIONS.some(
+      (ext) => vault.getAbstractFileByPath(`${audioDir}/${base}.${ext}`)
+    );
+    if (!noteTaken && !audioTaken)
+      return base;
+  }
+  throw new Error("\u65E0\u6CD5\u627E\u5230\u53EF\u7528\u7684\u6587\u4EF6\u540D");
+}
+async function ensureFolder(vault, path) {
+  if (vault.getAbstractFileByPath(path) instanceof import_obsidian5.TFolder)
+    return;
+  await vault.createFolder(path);
+}
+
 // src/ui/floating-recorder.ts
 var _FloatingRecorder = class _FloatingRecorder {
   constructor(plugin) {
@@ -1051,6 +1129,12 @@ var _FloatingRecorder = class _FloatingRecorder {
     // 计时
     this.durationTimer = null;
     this.recordStartTime = 0;
+    /** 焦点变化监听器；保存引用，插件卸载时才能正确移除 */
+    this.boundFocusIn = (e) => {
+      if (!this.panelEl.contains(e.target)) {
+        this.savedTarget = e.target;
+      }
+    };
     /** 前后台切换处理器 */
     this.onVisibilityChange = () => {
       if (document.visibilityState === "hidden" && this.state === "recording") {
@@ -1064,11 +1148,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.boundDragMove = (e) => this.onDragMove(e);
     this.boundDragEnd = () => this.onDragEnd();
     this.createPanel();
-    document.addEventListener("focusin", (e) => {
-      if (!this.panelEl.contains(e.target)) {
-        this.savedTarget = e.target;
-      }
-    });
+    document.addEventListener("focusin", this.boundFocusIn);
   }
   // ── 面板创建 ────────────────────────────────
   createPanel() {
@@ -1115,15 +1195,15 @@ var _FloatingRecorder = class _FloatingRecorder {
   // ── 显示 / 关闭 ─────────────────────────────
   open() {
     this.savedTarget = document.activeElement;
-    this.panelEl.style.display = "flex";
+    this.panelEl.addClass("is-open");
     this.resetAll();
   }
   close() {
     if (this.state === "recording") {
-      new import_obsidian5.Notice("\u5DF2\u53D6\u6D88\u5F55\u97F3");
+      new import_obsidian6.Notice("\u5DF2\u53D6\u6D88\u5F55\u97F3");
     }
     this.cleanup();
-    this.panelEl.style.display = "none";
+    this.panelEl.removeClass("is-open");
   }
   /** 完全销毁（插件卸载时调用） */
   destroy() {
@@ -1132,6 +1212,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     document.removeEventListener("mouseup", this.boundDragEnd);
     document.removeEventListener("touchmove", this.boundDragMove);
     document.removeEventListener("touchend", this.boundDragEnd);
+    document.removeEventListener("focusin", this.boundFocusIn);
     this.panelEl.remove();
   }
   cleanup() {
@@ -1148,7 +1229,7 @@ var _FloatingRecorder = class _FloatingRecorder {
         if (this.mode === "insert") {
           const target = this.savedTarget;
           if (!target || !this.isValidTarget(target)) {
-            new import_obsidian5.Notice("\u8BF7\u5148\u628A\u5149\u6807\u653E\u5230\u8981\u8F93\u5165\u6587\u5B57\u7684\u4F4D\u7F6E\uFF0C\u518D\u70B9\u51FB\u5F55\u97F3");
+            new import_obsidian6.Notice("\u8BF7\u5148\u628A\u5149\u6807\u653E\u5230\u8981\u8F93\u5165\u6587\u5B57\u7684\u4F4D\u7F6E\uFF0C\u518D\u70B9\u51FB\u5F55\u97F3");
             return;
           }
         }
@@ -1170,7 +1251,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     if (target.isContentEditable) {
       return true;
     }
-    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
     if (view) {
       return true;
     }
@@ -1180,10 +1261,10 @@ var _FloatingRecorder = class _FloatingRecorder {
   async recoverRecording() {
     try {
       await this.recorder.recover();
-      new import_obsidian5.Notice("\u{1F501} \u5F55\u97F3\u5DF2\u6062\u590D");
+      new import_obsidian6.Notice("\u{1F501} \u5F55\u97F3\u5DF2\u6062\u590D");
     } catch (e) {
-      new import_obsidian5.Notice("\u26A0\uFE0F \u5F55\u97F3\u672A\u80FD\u6062\u590D\uFF0C\u8BF7\u70B9\u505C\u6B62\u91CD\u65B0\u5F55\u5236");
-      this.micBtn.style.background = "orange";
+      new import_obsidian6.Notice("\u26A0\uFE0F \u5F55\u97F3\u672A\u80FD\u6062\u590D\uFF0C\u8BF7\u70B9\u505C\u6B62\u91CD\u65B0\u5F55\u5236");
+      this.setMicLook("interrupted");
       this.statusEl.textContent = "\u5F55\u97F3\u5DF2\u4E2D\u65AD\uFF0C\u70B9\u51FB\u505C\u6B62";
     }
   }
@@ -1195,20 +1276,19 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.state = "recording";
       this.recordStartTime = Date.now();
       this.micBtn.textContent = "\u23F9";
-      this.micBtn.style.background = "var(--text-error)";
-      this.micBtn.style.color = "white";
+      this.setMicLook("recording");
       this.statusEl.textContent = "\u5F55\u97F3\u4E2D... \u70B9\u51FB\u505C\u6B62";
       this.plugin.setStatusBar("\u{1F399} \u5F55\u97F3\u4E2D...", true);
       document.addEventListener("visibilitychange", this.onVisibilityChange);
       this.startDurationTimer();
     } catch (err) {
-      new import_obsidian5.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err}`);
+      new import_obsidian6.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err}`);
     }
   }
   async stopRecording() {
     this.state = "stt";
     this.micBtn.textContent = "\u23F3";
-    this.micBtn.style.background = "var(--interactive-accent)";
+    this.setMicLook("busy");
     this.micBtn.setAttr("disabled", "true");
     this.statusEl.textContent = "\u8BC6\u522B\u4E2D...";
     this.cleanupDurationTimer();
@@ -1216,12 +1296,12 @@ var _FloatingRecorder = class _FloatingRecorder {
     try {
       audioData = await this.recorder.stop();
     } catch (err) {
-      new import_obsidian5.Notice(`\u5F55\u97F3\u5931\u8D25: ${err}`);
+      new import_obsidian6.Notice(`\u5F55\u97F3\u5931\u8D25: ${err}`);
       this.resetAll();
       return;
     }
     if (audioData.durationSeconds < 0.5) {
-      new import_obsidian5.Notice("\u5F55\u97F3\u592A\u77ED\uFF0C\u8BF7\u91CD\u65B0\u5F55\u5236");
+      new import_obsidian6.Notice("\u5F55\u97F3\u592A\u77ED\uFF0C\u8BF7\u91CD\u65B0\u5F55\u5236");
       this.resetAll();
       return;
     }
@@ -1243,7 +1323,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     try {
       this.sttProvider = createSTTProvider(this.plugin.settings);
     } catch (err) {
-      new import_obsidian5.Notice(`\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u521D\u59CB\u5316\u5931\u8D25: ${err}`);
+      new import_obsidian6.Notice(`\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u521D\u59CB\u5316\u5931\u8D25: ${err}`);
       this.resetAll();
       return;
     }
@@ -1255,7 +1335,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       );
       this.rawText = result.text;
       if (!this.rawText) {
-        new import_obsidian5.Notice("\u672A\u80FD\u8BC6\u522B\u51FA\u6587\u5B57\uFF0C\u8BF7\u91CD\u8BD5");
+        new import_obsidian6.Notice("\u672A\u80FD\u8BC6\u522B\u51FA\u6587\u5B57\uFF0C\u8BF7\u91CD\u8BD5");
         this.resetAll();
         return;
       }
@@ -1263,7 +1343,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       this.backgroundPolish();
     } catch (err) {
-      new import_obsidian5.Notice(`\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: ${err}`);
+      new import_obsidian6.Notice(`\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: ${err}`);
       this.resetAll();
     }
   }
@@ -1283,7 +1363,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     const rawText = this.rawText;
     const noteFile = this.createdNote;
     this.state = "polishing";
-    new import_obsidian5.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
+    new import_obsidian6.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
     try {
       const result = await polishText(
         this.plugin.settings,
@@ -1292,11 +1372,11 @@ var _FloatingRecorder = class _FloatingRecorder {
         this.plugin.settings.customPrompt || void 0
       );
       if (!result.polished || result.polished === rawText) {
-        new import_obsidian5.Notice("\u6587\u5B57\u5DF2\u7ECF\u5F88\u901A\u987A\uFF0C\u4FDD\u7559\u4E86\u539F\u6587");
+        new import_obsidian6.Notice("\u6587\u5B57\u5DF2\u7ECF\u5F88\u901A\u987A\uFF0C\u4FDD\u7559\u4E86\u539F\u6587");
         return;
       }
       if (result.truncated) {
-        new import_obsidian5.Notice(
+        new import_obsidian6.Notice(
           "\u26A0\uFE0F \u6DA6\u8272\u7ED3\u679C\u8FBE\u5230\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\uFF0C\u53EF\u80FD\u4E0D\u5B8C\u6574\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u8C03\u9AD8\u300C\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\u300D"
         );
       }
@@ -1304,7 +1384,7 @@ var _FloatingRecorder = class _FloatingRecorder {
         await this.replaceTextInNote(noteFile, rawText, result.polished);
         return;
       }
-      const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+      const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
       if (view) {
         const editor = view.editor;
         if (this.insertedStart && this.insertedEnd) {
@@ -1312,7 +1392,7 @@ var _FloatingRecorder = class _FloatingRecorder {
           if (editor.getSelection() === rawText) {
             editor.replaceSelection(result.polished);
             this.insertedStart = this.insertedEnd = null;
-            new import_obsidian5.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+            new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
             return;
           }
         }
@@ -1322,7 +1402,7 @@ var _FloatingRecorder = class _FloatingRecorder {
           const from = editor.offsetToPos(index);
           const to = editor.offsetToPos(index + rawText.length);
           editor.replaceRange(result.polished, from, to);
-          new import_obsidian5.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+          new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
           return;
         }
       }
@@ -1330,7 +1410,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       console.error("\u6DA6\u8272\u5931\u8D25:", reason);
-      new import_obsidian5.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
+      new import_obsidian6.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
     }
   }
   /** 把笔记里的原文替换为润色结果；笔记里找不到原文时退回到剪贴板 */
@@ -1348,7 +1428,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       console.error("\u5199\u5165\u6DA6\u8272\u7ED3\u679C\u5931\u8D25:", err);
     }
     if (replaced) {
-      new import_obsidian5.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
       return;
     }
     await this.copyPolishedToClipboard(polished);
@@ -1357,9 +1437,9 @@ var _FloatingRecorder = class _FloatingRecorder {
   async copyPolishedToClipboard(polished) {
     try {
       await navigator.clipboard.writeText(polished);
-      new import_obsidian5.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F");
+      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F");
     } catch (e) {
-      new import_obsidian5.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5982\u4E0B\n" + polished.slice(0, 100));
+      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5982\u4E0B\n" + polished.slice(0, 100));
     }
   }
   // ── 插入到光标位置 ──────────────────────────
@@ -1368,7 +1448,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     var _a, _b;
     const target = this.savedTarget;
     if (!target) {
-      new import_obsidian5.Notice("\u274C \u672A\u68C0\u6D4B\u5230\u5149\u6807\u4F4D\u7F6E\uFF0C\u8BF7\u5148\u70B9\u51FB\u8981\u8F93\u5165\u6587\u5B57\u7684\u5730\u65B9");
+      new import_obsidian6.Notice("\u274C \u672A\u68C0\u6D4B\u5230\u5149\u6807\u4F4D\u7F6E\uFF0C\u8BF7\u5148\u70B9\u51FB\u8981\u8F93\u5165\u6587\u5B57\u7684\u5730\u65B9");
       this.close();
       return;
     }
@@ -1408,7 +1488,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian5.MarkdownView);
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
     if (view) {
       const editor = view.editor;
       const cursor = editor.getCursor();
@@ -1418,120 +1498,60 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    new import_obsidian5.Notice("\u274C \u627E\u4E0D\u5230\u53EF\u63D2\u5165\u7684\u4F4D\u7F6E\uFF0C\u8BF7\u628A\u5149\u6807\u653E\u5728\u8F93\u5165\u6846\u4E2D\u518D\u8BD5");
+    new import_obsidian6.Notice("\u274C \u627E\u4E0D\u5230\u53EF\u63D2\u5165\u7684\u4F4D\u7F6E\uFF0C\u8BF7\u628A\u5149\u6807\u653E\u5728\u8F93\u5165\u6846\u4E2D\u518D\u8BD5");
     this.close();
   }
-  /** 笔记模式：创建新笔记（含润色文字 + 录音音频） */
+  /** 笔记模式：创建新笔记（含润色文字 + 录音音频），不会删除任何已有文件 */
   async createNoteWithAudio(text) {
     const ts = /* @__PURE__ */ new Date();
-    const y = ts.getFullYear();
-    const m = (ts.getMonth() + 1).toString().padStart(2, "0");
-    const d = ts.getDate().toString().padStart(2, "0");
-    const fileDate = `${y}-${m}-${d}`;
-    const rawAudioFolder = this.plugin.settings.audioFolder || ".";
-    const rawNoteFolder = this.plugin.settings.noteFolder || ".";
-    const noteFolder = rawNoteFolder === "." ? "" : `${rawNoteFolder}/`;
-    const audioFolder = rawAudioFolder === "." ? "" : `${rawAudioFolder}/`;
-    const noteDir = `${noteFolder}${fileDate}`;
-    const audioDir = `${audioFolder}${fileDate}`;
+    const pad2 = (n) => n.toString().padStart(2, "0");
+    const fileDate = `${ts.getFullYear()}-${pad2(ts.getMonth() + 1)}-${pad2(ts.getDate())}`;
+    const vault = this.plugin.app.vault;
+    const noteDir = dateFolder(
+      resolveFolder(this.plugin.settings.noteFolder),
+      fileDate
+    );
+    const audioDir = dateFolder(
+      resolveFolder(this.plugin.settings.audioFolder),
+      fileDate
+    );
     try {
-      const allFiles = this.plugin.app.vault.getFiles();
-      const pad = (n) => n.toString().padStart(2, "0");
-      const todayNotes = allFiles.filter((f) => f.path.startsWith(noteDir + "/") && f.extension === "md").sort((a, b) => {
-        const na = this.extractNum(a.name);
-        const nb = this.extractNum(b.name);
-        return na - nb;
-      });
-      for (let i = 0; i < todayNotes.length; i++) {
-        const oldNum = this.extractNum(todayNotes[i].name);
-        const newNum = i + 1;
-        if (oldNum === newNum)
-          continue;
-        const newName = `${fileDate}-${pad(newNum)}.md`;
-        const newPath = `${noteDir}/${newName}`;
-        const existing = this.plugin.app.vault.getAbstractFileByPath(newPath);
-        if (existing instanceof import_obsidian5.TFile && existing.path !== todayNotes[i].path) {
-          await this.plugin.app.vault.delete(existing);
-        }
-        await this.plugin.app.vault.rename(todayNotes[i], newPath);
-        const audioExts = ["webm", "mp4", "ogg", "wav", "aac", "mp3"];
-        for (const ext of audioExts) {
-          const oldAudioPath = `${audioDir}/${fileDate}-${pad(oldNum)}.${ext}`;
-          const oldAudio = allFiles.find((f) => f.path === oldAudioPath);
-          if (oldAudio) {
-            const newAudioPath = `${audioDir}/${fileDate}-${pad(newNum)}.${ext}`;
-            const existingAudio = this.plugin.app.vault.getAbstractFileByPath(newAudioPath);
-            if (existingAudio instanceof import_obsidian5.TFile && existingAudio.path !== oldAudio.path) {
-              await this.plugin.app.vault.delete(existingAudio);
-            }
-            await this.plugin.app.vault.rename(oldAudio, newAudioPath);
-            break;
-          }
-        }
-      }
-      const nextNum = pad(todayNotes.length + 1);
-      const baseName = `${fileDate}-${nextNum}`;
+      await renumberVoiceNotes(vault, noteDir, audioDir, fileDate);
+      const todayNotes = listVoiceNotes(vault, noteDir, fileDate);
+      const baseName = findFreeBaseName(
+        vault,
+        noteDir,
+        audioDir,
+        fileDate,
+        todayNotes.length + 1
+      );
+      let audioEmbed = "";
       if (this.lastAudioBlob) {
         const ext = this.getAudioExtension(this.lastAudioBlob.type);
         const audioPath = `${audioDir}/${baseName}.${ext}`;
-        const audioDirObj = this.plugin.app.vault.getAbstractFileByPath(audioDir);
-        if (!audioDirObj) {
-          await this.plugin.app.vault.createFolder(audioDir);
-        }
-        const existingAudio = this.plugin.app.vault.getAbstractFileByPath(audioPath);
-        if (existingAudio instanceof import_obsidian5.TFile) {
-          await this.plugin.app.vault.delete(existingAudio);
-        }
+        await ensureFolder(vault, audioDir);
         const buffer = await this.lastAudioBlob.arrayBuffer();
-        await this.plugin.app.vault.createBinary(audioPath, buffer);
-        const notePath = `${noteDir}/${baseName}.md`;
-        const noteDirObj = this.plugin.app.vault.getAbstractFileByPath(noteDir);
-        if (!noteDirObj) {
-          await this.plugin.app.vault.createFolder(noteDir);
-        }
-        const oldNote = this.plugin.app.vault.getAbstractFileByPath(notePath);
-        if (oldNote instanceof import_obsidian5.TFile) {
-          await this.plugin.app.vault.delete(oldNote);
-        }
-        const audioEmbed = `
+        await vault.createBinary(audioPath, buffer);
+        audioEmbed = `
 ![[${audioPath}]]
 `;
-        const noteContent = `${baseName}
+      }
+      const notePath = `${noteDir}/${baseName}.md`;
+      await ensureFolder(vault, noteDir);
+      const noteContent = `${baseName}
 
 #voice/${fileDate}
 ${audioEmbed}
 
 ${text}
 `;
-        const noteFile = await this.plugin.app.vault.create(notePath, noteContent);
-        this.createdNote = noteFile;
-        const leaf = this.plugin.app.workspace.getLeaf(false);
-        await leaf.openFile(noteFile);
-        new import_obsidian5.Notice(`\u2705 \u5DF2\u521B\u5EFA\u8BED\u97F3\u7B14\u8BB0`);
-      } else {
-        const notePath = `${noteDir}/${baseName}.md`;
-        const noteDirObj = this.plugin.app.vault.getAbstractFileByPath(noteDir);
-        if (!noteDirObj) {
-          await this.plugin.app.vault.createFolder(noteDir);
-        }
-        const oldNote = this.plugin.app.vault.getAbstractFileByPath(notePath);
-        if (oldNote instanceof import_obsidian5.TFile) {
-          await this.plugin.app.vault.delete(oldNote);
-        }
-        const noteContent = `${baseName}
-
-#voice/${fileDate}
-
-${text}
-`;
-        const noteFile = await this.plugin.app.vault.create(notePath, noteContent);
-        this.createdNote = noteFile;
-        const leaf = this.plugin.app.workspace.getLeaf(false);
-        await leaf.openFile(noteFile);
-        new import_obsidian5.Notice(`\u2705 \u5DF2\u521B\u5EFA\u8BED\u97F3\u7B14\u8BB0`);
-      }
+      const noteFile = await vault.create(notePath, noteContent);
+      this.createdNote = noteFile;
+      const leaf = this.plugin.app.workspace.getLeaf(false);
+      await leaf.openFile(noteFile);
+      new import_obsidian6.Notice(`\u2705 \u5DF2\u521B\u5EFA\u8BED\u97F3\u7B14\u8BB0`);
     } catch (err) {
-      new import_obsidian5.Notice(`\u274C \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${err}`);
+      new import_obsidian6.Notice(`\u274C \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${err}`);
     }
     this.close();
   }
@@ -1549,11 +1569,6 @@ ${text}
     if (mime.includes("mp3"))
       return "mp3";
     return "webm";
-  }
-  /** 从文件名提取序号，如 "2026-07-17-02.md" → 2 */
-  extractNum(fileName) {
-    const match = fileName.match(/-(\d+)\.\w+$/);
-    return match ? parseInt(match[1], 10) : 9999;
   }
   /** 切换模式 */
   toggleMode() {
@@ -1577,7 +1592,7 @@ ${text}
     this.plugin.settings.polishStyle = next;
     await this.plugin.saveSettings();
     this.updateStyleButton();
-    new import_obsidian5.Notice(`\u6DA6\u8272\u98CE\u683C\uFF1A${this.polishStyleLabel(next)}`, 1500);
+    new import_obsidian6.Notice(`\u6DA6\u8272\u98CE\u683C\uFF1A${this.polishStyleLabel(next)}`, 1500);
   }
   polishStyleLabel(style) {
     var _a, _b;
@@ -1593,17 +1608,17 @@ ${text}
   checkConfig() {
     const s = this.plugin.settings;
     if (!s) {
-      new import_obsidian5.Notice("\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      new import_obsidian6.Notice("\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
       this.close();
       return false;
     }
     if (!isSTTConfigReady(s)) {
-      new import_obsidian5.Notice(getSTTConfigHint(s));
+      new import_obsidian6.Notice(getSTTConfigHint(s));
       this.close();
       return false;
     }
     if (!isLLMConfigReady(s)) {
-      new import_obsidian5.Notice(getLLMConfigHint(s));
+      new import_obsidian6.Notice(getLLMConfigHint(s));
       this.close();
       return false;
     }
@@ -1626,8 +1641,7 @@ ${text}
     this.dragStartY = this.clientY(e);
     this.panelStartX = this.panelEl.offsetLeft;
     this.panelStartY = this.panelEl.offsetTop;
-    this.panelEl.style.cursor = "grabbing";
-    this.panelEl.style.opacity = "0.85";
+    this.panelEl.addClass("is-dragging", "is-positioned");
   }
   onDragMove(e) {
     if (!this.isDragging)
@@ -1638,15 +1652,12 @@ ${text}
     const dy = this.clientY(e) - this.dragStartY;
     this.panelEl.style.left = `${this.panelStartX + dx}px`;
     this.panelEl.style.top = `${this.panelStartY + dy}px`;
-    this.panelEl.style.right = "auto";
-    this.panelEl.style.bottom = "auto";
   }
   onDragEnd() {
     if (!this.isDragging)
       return;
     this.isDragging = false;
-    this.panelEl.style.cursor = "grab";
-    this.panelEl.style.opacity = "1";
+    this.panelEl.removeClass("is-dragging");
     try {
       localStorage.setItem(
         _FloatingRecorder.POSITION_KEY,
@@ -1658,25 +1669,28 @@ ${text}
     } catch (e) {
     }
   }
+  /** 恢复上次拖到的位置；没有记录时停在右下角（样式表里的默认定位） */
   restorePosition() {
     try {
       const saved = localStorage.getItem(_FloatingRecorder.POSITION_KEY);
       if (saved) {
         const pos = JSON.parse(saved);
-        if (pos.left)
+        if (pos.left && pos.top) {
           this.panelEl.style.left = pos.left;
-        if (pos.top)
           this.panelEl.style.top = pos.top;
-        this.panelEl.style.right = "auto";
-        this.panelEl.style.bottom = "auto";
-        return;
+          this.panelEl.addClass("is-positioned");
+          return;
+        }
       }
     } catch (e) {
     }
-    this.panelEl.style.right = "24px";
-    this.panelEl.style.bottom = "80px";
-    this.panelEl.style.left = "auto";
-    this.panelEl.style.top = "auto";
+  }
+  /** 切换录音按钮的外观：idle / recording（录音中）/ busy（识别或润色中）/ interrupted（录音中断） */
+  setMicLook(look) {
+    this.micBtn.removeClass("is-recording", "is-busy", "is-interrupted");
+    if (look !== "idle") {
+      this.micBtn.addClass(`is-${look}`);
+    }
   }
   // ── 计时器 ─────────────────────────────────
   startDurationTimer() {
@@ -1699,7 +1713,7 @@ ${text}
     this.state = "idle";
     this.createdNote = null;
     this.micBtn.textContent = "\u{1F3A4}";
-    this.micBtn.style.background = "";
+    this.setMicLook("idle");
     this.micBtn.removeAttribute("disabled");
     this.durationEl.textContent = "";
     this.cleanupDurationTimer();
@@ -1717,10 +1731,10 @@ _FloatingRecorder.POSITION_KEY = "vs-floating-pos";
 var FloatingRecorder = _FloatingRecorder;
 
 // src/settings.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 
 // src/llm-settings.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 var MODEL_LIST_ID = "vs-llm-model-suggestions";
 var LLMSettingsSection = class {
   constructor(plugin, rerender) {
@@ -1737,12 +1751,12 @@ var LLMSettingsSection = class {
     const llm = this.plugin.settings.llm;
     const preset = getLLMPreset(llm.provider);
     const saved = llm.providers[preset.id];
-    containerEl.createEl("h3", { text: "\u270D\uFE0F \u6587\u672C\u6DA6\u8272\uFF08\u5927\u6A21\u578B\uFF09" });
+    new import_obsidian7.Setting(containerEl).setName("\u270D\uFE0F \u6587\u672C\u6DA6\u8272\uFF08\u5927\u6A21\u578B\uFF09").setHeading();
     containerEl.createEl("p", {
       text: "\u9009\u62E9\u7528\u4E8E\u6DA6\u8272\u7684\u6A21\u578B\u670D\u52A1\u5546\u3002\u6BCF\u5BB6\u5382\u5546\u7684\u914D\u7F6E\u5206\u522B\u4FDD\u5B58\uFF0C\u5207\u6362\u540E\u4E0D\u4F1A\u4E22\u5931\u3002",
       cls: "setting-item-description"
     });
-    new import_obsidian6.Setting(containerEl).setName("\u6DA6\u8272\u670D\u52A1\u5546").setDesc("\u6240\u6709\u5382\u5546\u5747\u901A\u8FC7 OpenAI \u517C\u5BB9\u63A5\u53E3\u8C03\u7528").addDropdown((dropdown) => {
+    new import_obsidian7.Setting(containerEl).setName("\u6DA6\u8272\u670D\u52A1\u5546").setDesc("\u6240\u6709\u5382\u5546\u5747\u901A\u8FC7 OpenAI \u517C\u5BB9\u63A5\u53E3\u8C03\u7528").addDropdown((dropdown) => {
       for (const p of LLM_PRESETS) {
         dropdown.addOption(p.id, p.label);
       }
@@ -1758,7 +1772,7 @@ var LLMSettingsSection = class {
       cls: "setting-item-description"
     });
     if (preset.requiresKey) {
-      new import_obsidian6.Setting(containerEl).setName("API Key").setDesc(`${preset.label}\u7684 API Key`).addText((text) => {
+      new import_obsidian7.Setting(containerEl).setName("API Key").setDesc(`${preset.label}\u7684 API Key`).addText((text) => {
         text.setPlaceholder("sk-...").setValue(saved.apiKey).onChange(async (value) => {
           saved.apiKey = value.trim();
           await this.plugin.saveSettings();
@@ -1766,7 +1780,7 @@ var LLMSettingsSection = class {
         text.inputEl.type = "password";
       });
     }
-    new import_obsidian6.Setting(containerEl).setName("\u63A5\u53E3\u5730\u5740").setDesc(
+    new import_obsidian7.Setting(containerEl).setName("\u63A5\u53E3\u5730\u5740").setDesc(
       preset.baseUrl ? "\u7559\u7A7A\u4F7F\u7528\u9ED8\u8BA4\u5730\u5740" : "OpenAI \u517C\u5BB9\u63A5\u53E3\u7684\u6839\u5730\u5740\uFF0C\u4E0D\u542B /chat/completions"
     ).addText(
       (text) => text.setPlaceholder(preset.baseUrl || "https://example.com/v1").setValue(saved.baseUrl).onChange(async (value) => {
@@ -1782,7 +1796,7 @@ var LLMSettingsSection = class {
     )) {
       datalist.createEl("option", { attr: { value: model } });
     }
-    const modelSetting = new import_obsidian6.Setting(containerEl).setName("\u6A21\u578B").setDesc("\u53EF\u76F4\u63A5\u586B\u5199\u6A21\u578B\u540D\uFF0C\u6216\u70B9\u51FB\u53F3\u4FA7\u6309\u94AE\u4ECE\u5382\u5546\u83B7\u53D6").addText((text) => {
+    const modelSetting = new import_obsidian7.Setting(containerEl).setName("\u6A21\u578B").setDesc("\u53EF\u76F4\u63A5\u586B\u5199\u6A21\u578B\u540D\uFF0C\u6216\u70B9\u51FB\u53F3\u4FA7\u6309\u94AE\u4ECE\u5382\u5546\u83B7\u53D6").addText((text) => {
       text.setPlaceholder(preset.defaultModel || "\u586B\u5199\u6A21\u578B\u540D").setValue(saved.model).onChange(async (value) => {
         saved.model = value.trim();
         await this.plugin.saveSettings();
@@ -1792,7 +1806,7 @@ var LLMSettingsSection = class {
       (btn) => btn.setButtonText("\u83B7\u53D6\u6A21\u578B\u5217\u8868").onClick(() => this.fetchModels(btn, modelSetting))
     );
     if (this.fetchedModels.length > 0) {
-      new import_obsidian6.Setting(containerEl).setName(`\u53EF\u7528\u6A21\u578B\uFF08${this.fetchedModels.length} \u4E2A\uFF09`).setDesc("\u9009\u62E9\u540E\u586B\u5165\u4E0A\u65B9\u7684\u6A21\u578B\u8F93\u5165\u6846").addDropdown((dropdown) => {
+      new import_obsidian7.Setting(containerEl).setName(`\u53EF\u7528\u6A21\u578B\uFF08${this.fetchedModels.length} \u4E2A\uFF09`).setDesc("\u9009\u62E9\u540E\u586B\u5165\u4E0A\u65B9\u7684\u6A21\u578B\u8F93\u5165\u6846").addDropdown((dropdown) => {
         dropdown.addOption("", "\u2014 \u8BF7\u9009\u62E9 \u2014");
         for (const model of this.fetchedModels) {
           dropdown.addOption(model, model);
@@ -1806,7 +1820,7 @@ var LLMSettingsSection = class {
         });
       });
     }
-    new import_obsidian6.Setting(containerEl).setName("\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650").setDesc("\u5355\u6B21\u6DA6\u8272\u8FD4\u56DE\u7684\u6700\u5927 token \u6570\uFF0C\u957F\u5F55\u97F3\u88AB\u622A\u65AD\u65F6\u8C03\u5927").addText((text) => {
+    new import_obsidian7.Setting(containerEl).setName("\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650").setDesc("\u5355\u6B21\u6DA6\u8272\u8FD4\u56DE\u7684\u6700\u5927 token \u6570\uFF0C\u957F\u5F55\u97F3\u88AB\u622A\u65AD\u65F6\u8C03\u5927").addText((text) => {
       text.setValue(String(llm.maxTokens)).onChange(async (value) => {
         const num = parseInt(value, 10);
         if (!isNaN(num) && num > 0) {
@@ -1820,7 +1834,7 @@ var LLMSettingsSection = class {
       containerEl,
       async () => testLLMConnection(this.plugin.settings)
     );
-    new import_obsidian6.Setting(containerEl).setName("\u6DA6\u8272\u98CE\u683C").setDesc("\u9ED8\u8BA4\u98CE\u683C\u3002\u5F55\u97F3\u65F6\u4E5F\u53EF\u4EE5\u76F4\u63A5\u5728\u6D6E\u52A8\u5F55\u97F3\u6761\u4E0A\u5207\u6362").addDropdown((dropdown) => {
+    new import_obsidian7.Setting(containerEl).setName("\u6DA6\u8272\u98CE\u683C").setDesc("\u9ED8\u8BA4\u98CE\u683C\u3002\u5F55\u97F3\u65F6\u4E5F\u53EF\u4EE5\u76F4\u63A5\u5728\u6D6E\u52A8\u5F55\u97F3\u6761\u4E0A\u5207\u6362").addDropdown((dropdown) => {
       for (const item of POLISH_STYLE_OPTIONS) {
         dropdown.addOption(item.value, item.label);
       }
@@ -1829,7 +1843,7 @@ var LLMSettingsSection = class {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian6.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc(
+    new import_obsidian7.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc(
       "\u989D\u5916\u7684\u6DA6\u8272\u8981\u6C42\uFF0C\u4F1A\u8FFD\u52A0\u5230\u7CFB\u7EDF prompt \u672B\u5C3E\u3002\u4F8B\u5982\uFF1A\u8BF7\u4F7F\u7528 Markdown \u683C\u5F0F\u8F93\u51FA"
     ).addTextArea(
       (text) => text.setPlaceholder("\u4F8B\u5982\uFF1A\u4F7F\u7528\u5217\u8868\u5F62\u5F0F\u8F93\u51FA\u8981\u70B9...").setValue(this.plugin.settings.customPrompt).onChange(async (value) => {
@@ -1858,7 +1872,7 @@ var LLMSettingsSection = class {
   }
   /** 显示测试结果的「测试连接」按钮行 */
   addTestButton(containerEl, testFn) {
-    const setting = new import_obsidian6.Setting(containerEl).setDesc("").addButton((btn) => {
+    const setting = new import_obsidian7.Setting(containerEl).setDesc("").addButton((btn) => {
       btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
       btn.onClick(async () => {
         btn.setButtonText("\u23F3 \u6D4B\u8BD5\u4E2D...");
@@ -1909,7 +1923,7 @@ function normalizeSettings(saved) {
     llm
   });
 }
-var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
+var VoiceScribeSettingTab = class extends import_obsidian8.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -1918,9 +1932,8 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    containerEl.createEl("h2", { text: "Voice Scribe \u8BBE\u7F6E" });
-    containerEl.createEl("h3", { text: "\u{1F3A4} \u8BED\u97F3\u8F6C\u6587\u5B57\uFF08STT\uFF09" });
-    new import_obsidian7.Setting(containerEl).setName("STT \u670D\u52A1\u5546").setDesc("\u9009\u62E9\u8BED\u97F3\u8F6C\u6587\u5B57\u7684\u670D\u52A1\u63D0\u4F9B\u5546").addDropdown((dropdown) => {
+    new import_obsidian8.Setting(containerEl).setName("\u{1F3A4} \u8BED\u97F3\u8F6C\u6587\u5B57\uFF08STT\uFF09").setHeading();
+    new import_obsidian8.Setting(containerEl).setName("STT \u670D\u52A1\u5546").setDesc("\u9009\u62E9\u8BED\u97F3\u8F6C\u6587\u5B57\u7684\u670D\u52A1\u63D0\u4F9B\u5546").addDropdown((dropdown) => {
       const providers = [
         "siliconflow",
         "qwen",
@@ -1942,20 +1955,20 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
         text: "\u5728\u706B\u5C71\u5F15\u64CE\u63A7\u5236\u53F0\u521B\u5EFA\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u83B7\u53D6\u51ED\u8BC1\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian7.Setting(containerEl).setName("Access Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Access Key").addText(
+      new import_obsidian8.Setting(containerEl).setName("Access Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Access Key").addText(
         (text) => text.setPlaceholder("AK...").setValue(this.plugin.settings.volcAccessKey).onChange(async (value) => {
           this.plugin.settings.volcAccessKey = value;
           await this.plugin.saveSettings();
         })
       );
-      new import_obsidian7.Setting(containerEl).setName("Secret Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Secret Key").addText((text) => {
+      new import_obsidian8.Setting(containerEl).setName("Secret Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Secret Key").addText((text) => {
         text.setPlaceholder("SK...").setValue(this.plugin.settings.volcSecretKey).onChange(async (value) => {
           this.plugin.settings.volcSecretKey = value;
           await this.plugin.saveSettings();
         });
         text.inputEl.type = "password";
       });
-      new import_obsidian7.Setting(containerEl).setName("App ID").setDesc("\u706B\u5C71\u5F15\u64CE\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u7684 App ID").addText(
+      new import_obsidian8.Setting(containerEl).setName("App ID").setDesc("\u706B\u5C71\u5F15\u64CE\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u7684 App ID").addText(
         (text) => text.setPlaceholder("4xxxxxxxxxx").setValue(this.plugin.settings.volcAppId).onChange(async (value) => {
           this.plugin.settings.volcAppId = value;
           await this.plugin.saveSettings();
@@ -1971,7 +1984,7 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
         text: "\u5728\u963F\u91CC\u4E91\u6A21\u578B\u670D\u52A1\u7075\u79EF\uFF08DashScope\uFF09\u521B\u5EFA API Key\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian7.Setting(containerEl).setName("API Key").setDesc("\u5343\u95EE\uFF08DashScope\uFF09\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
+      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("\u5343\u95EE\uFF08DashScope\uFF09\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.qwenApiKey).onChange(async (value) => {
           this.plugin.settings.qwenApiKey = value;
           await this.plugin.saveSettings();
@@ -1987,7 +2000,7 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
         text: "\u5728\u7845\u57FA\u6D41\u52A8\u63A7\u5236\u53F0\u521B\u5EFA API Key\u3002SenseVoiceSmall \u6A21\u578B\u6C38\u4E45\u514D\u8D39\uFF0C\u4E2D\u6587\u8BC6\u522B\u6548\u679C\u4F18\u4E8E Whisper\uFF0C\u56FD\u5185\u76F4\u8FDE\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian7.Setting(containerEl).setName("API Key").setDesc("\u7845\u57FA\u6D41\u52A8\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
+      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("\u7845\u57FA\u6D41\u52A8\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.siliconflowApiKey).onChange(async (value) => {
           this.plugin.settings.siliconflowApiKey = value;
           await this.plugin.saveSettings();
@@ -2005,7 +2018,7 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
         text: "OpenAI \u517C\u5BB9\u63A5\u53E3\u652F\u6301\u5C1A\u672A\u5B8C\u6210\uFF0C\u656C\u8BF7\u671F\u5F85\u3002\u53EF\u7528\u4E8E\u63A5\u5165\u672C\u5730 Whisper \u670D\u52A1\u6216\u4EFB\u4F55 OpenAI \u683C\u5F0F\u7684 STT API\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian7.Setting(containerEl).setName("API Key").setDesc("OpenAI API Key\uFF08\u9884\u7559\u5B57\u6BB5\uFF09").addText((text) => {
+      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("OpenAI API Key\uFF08\u9884\u7559\u5B57\u6BB5\uFF09").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.openaiApiKey).onChange(async (value) => {
           this.plugin.settings.openaiApiKey = value;
           await this.plugin.saveSettings();
@@ -2013,18 +2026,18 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
         text.inputEl.type = "password";
       });
     }
-    containerEl.createEl("h3", { text: "\u{1F4C2} \u6587\u4EF6\u5B58\u653E\u8DEF\u5F84" });
+    new import_obsidian8.Setting(containerEl).setName("\u{1F4C2} \u6587\u4EF6\u5B58\u653E\u8DEF\u5F84").setHeading();
     containerEl.createEl("p", {
       text: "\u7B14\u8BB0\u6A21\u5F0F\u548C\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u4F4D\u7F6E\uFF0C\u76F8\u5BF9\u4E8E vault \u6839\u76EE\u5F55\u3002\u7559\u7A7A\u8868\u793A vault \u6839\u76EE\u5F55\u3002",
       cls: "setting-item-description"
     });
-    new import_obsidian7.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u8BED\u97F3\u7B14\u8BB0 .md \u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
+    new import_obsidian8.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u8BED\u97F3\u7B14\u8BB0 .md \u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
       (text) => text.setPlaceholder("\u7559\u7A7A = vault \u6839\u76EE\u5F55").setValue(this.plugin.settings.noteFolder).onChange(async (value) => {
         this.plugin.settings.noteFolder = value.trim();
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian7.Setting(containerEl).setName("\u97F3\u9891\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u5F55\u97F3\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
+    new import_obsidian8.Setting(containerEl).setName("\u97F3\u9891\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u5F55\u97F3\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
       (text) => text.setPlaceholder('\u9ED8\u8BA4 "voice"').setValue(this.plugin.settings.audioFolder).onChange(async (value) => {
         this.plugin.settings.audioFolder = value.trim();
         await this.plugin.saveSettings();
@@ -2036,7 +2049,7 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
    * 添加一个"测试连接"按钮，点击后执行测试并显示结果
    */
   addTestButton(label, testFn) {
-    const setting = new import_obsidian7.Setting(this.containerEl).setDesc("").addButton((btn) => {
+    const setting = new import_obsidian8.Setting(this.containerEl).setDesc("").addButton((btn) => {
       btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
       btn.onClick(async () => {
         btn.setButtonText("\u23F3 \u6D4B\u8BD5\u4E2D...");
@@ -2046,10 +2059,10 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
           btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
           btn.setDisabled(false);
           if (result.ok) {
-            new import_obsidian7.Notice(result.message, 3e3);
+            new import_obsidian8.Notice(result.message, 3e3);
             setting.setDesc(`\u2705 ${result.message}`);
           } else {
-            new import_obsidian7.Notice(`\u274C ${result.message}`, 5e3);
+            new import_obsidian8.Notice(`\u274C ${result.message}`, 5e3);
             setting.setDesc(`\u274C ${result.message}`);
           }
         } catch (err) {
@@ -2064,7 +2077,7 @@ var VoiceScribeSettingTab = class extends import_obsidian7.PluginSettingTab {
 
 // src/main.ts
 var MIC_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
-var VoiceScribePlugin = class extends import_obsidian8.Plugin {
+var VoiceScribePlugin = class extends import_obsidian9.Plugin {
   constructor() {
     super(...arguments);
     this.floatingRecorder = null;
@@ -2074,7 +2087,7 @@ var VoiceScribePlugin = class extends import_obsidian8.Plugin {
     this.statusBarItem = this.addStatusBarItem();
     this.statusBarItem.addClass("vs-status-bar-idle");
     this.statusBarItem.textContent = "\u{1F399} \u5F85\u547D";
-    (0, import_obsidian8.addIcon)("vs-mic", MIC_ICON);
+    (0, import_obsidian9.addIcon)("vs-mic", MIC_ICON);
     this.floatingRecorder = new FloatingRecorder(this);
     this.addCommand({
       id: "open-voice-recorder",

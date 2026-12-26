@@ -18,6 +18,14 @@ import {
   POLISH_STYLE_OPTIONS,
 } from "../services/ai-service";
 import { isLLMConfigReady, getLLMConfigHint } from "../services/llm-provider";
+import {
+  dateFolder,
+  ensureFolder,
+  findFreeBaseName,
+  listVoiceNotes,
+  renumberVoiceNotes,
+  resolveFolder,
+} from "../utils/voice-notes";
 
 type RecorderState = "idle" | "recording" | "stt" | "polishing" | "done";
 type RecorderMode = "insert" | "note";
@@ -91,12 +99,15 @@ export class FloatingRecorder {
     this.createPanel();
 
     // 全局监听焦点变化：用户点到哪，就记住哪
-    document.addEventListener("focusin", (e) => {
-      if (!this.panelEl.contains(e.target as Node)) {
-        this.savedTarget = e.target as HTMLElement;
-      }
-    });
+    document.addEventListener("focusin", this.boundFocusIn);
   }
+
+  /** 焦点变化监听器；保存引用，插件卸载时才能正确移除 */
+  private boundFocusIn = (e: FocusEvent) => {
+    if (!this.panelEl.contains(e.target as Node)) {
+      this.savedTarget = e.target as HTMLElement;
+    }
+  };
 
   // ── 面板创建 ────────────────────────────────
 
@@ -165,7 +176,7 @@ export class FloatingRecorder {
   open() {
     // 记住当前焦点位置（用户打开浮窗前可能已经把光标放在输入框了）
     this.savedTarget = document.activeElement as HTMLElement;
-    this.panelEl.style.display = "flex";
+    this.panelEl.addClass("is-open");
     this.resetAll();
   }
 
@@ -175,7 +186,7 @@ export class FloatingRecorder {
       new Notice("已取消录音");
     }
     this.cleanup();
-    this.panelEl.style.display = "none";
+    this.panelEl.removeClass("is-open");
   }
 
   /** 完全销毁（插件卸载时调用） */
@@ -185,6 +196,7 @@ export class FloatingRecorder {
     document.removeEventListener("mouseup", this.boundDragEnd);
     document.removeEventListener("touchmove", this.boundDragMove);
     document.removeEventListener("touchend", this.boundDragEnd);
+    document.removeEventListener("focusin", this.boundFocusIn);
     this.panelEl.remove();
   }
 
@@ -255,7 +267,7 @@ export class FloatingRecorder {
       new Notice("🔁 录音已恢复");
     } catch {
       new Notice("⚠️ 录音未能恢复，请点停止重新录制");
-      this.micBtn.style.background = "orange";
+      this.setMicLook("interrupted");
       this.statusEl.textContent = "录音已中断，点击停止";
     }
   }
@@ -268,8 +280,7 @@ export class FloatingRecorder {
       this.state = "recording";
       this.recordStartTime = Date.now();
       this.micBtn.textContent = "⏹";
-      this.micBtn.style.background = "var(--text-error)";
-      this.micBtn.style.color = "white";
+      this.setMicLook("recording");
       this.statusEl.textContent = "录音中... 点击停止";
       this.plugin.setStatusBar("🎙 录音中...", true);
 
@@ -283,7 +294,7 @@ export class FloatingRecorder {
   private async stopRecording() {
     this.state = "stt";
     this.micBtn.textContent = "⏳";
-    this.micBtn.style.background = "var(--interactive-accent)";
+    this.setMicLook("busy");
     this.micBtn.setAttr("disabled", "true");
     this.statusEl.textContent = "识别中...";
     this.cleanupDurationTimer();
@@ -548,130 +559,61 @@ export class FloatingRecorder {
     this.close();
   }
 
-  /** 笔记模式：创建新笔记（含润色文字 + 录音音频） */
+  /** 笔记模式：创建新笔记（含润色文字 + 录音音频），不会删除任何已有文件 */
   private async createNoteWithAudio(text: string) {
     const ts = new Date();
-    const y = ts.getFullYear();
-    const m = (ts.getMonth() + 1).toString().padStart(2, "0");
-    const d = ts.getDate().toString().padStart(2, "0");
+    const pad = (n: number) => n.toString().padStart(2, "0");
+    const fileDate = `${ts.getFullYear()}-${pad(ts.getMonth() + 1)}-${pad(ts.getDate())}`;
 
-    const fileDate = `${y}-${m}-${d}`; // 2026-07-17
-
-    // 从设置读取存放路径
-    const rawAudioFolder = this.plugin.settings.audioFolder || ".";
-    const rawNoteFolder = this.plugin.settings.noteFolder || ".";
-    const noteFolder = rawNoteFolder === "." ? "" : `${rawNoteFolder}/`;
-    const audioFolder = rawAudioFolder === "." ? "" : `${rawAudioFolder}/`;
-
-    // 日期子文件夹：{folder}/{date}/{baseName}.ext
-    const noteDir = `${noteFolder}${fileDate}`;
-    const audioDir = `${audioFolder}${fileDate}`;
+    // 存放路径：{folder}/{date}/{date}-{序号}.ext
+    const vault = this.plugin.app.vault;
+    const noteDir = dateFolder(
+      resolveFolder(this.plugin.settings.noteFolder),
+      fileDate
+    );
+    const audioDir = dateFolder(
+      resolveFolder(this.plugin.settings.audioFolder),
+      fileDate
+    );
 
     try {
-      const allFiles = this.plugin.app.vault.getFiles();
-      const pad = (n: number) => n.toString().padStart(2, "0");
+      // 1) 补齐今天语音笔记的空号（只改名，不删除）
+      await renumberVoiceNotes(vault, noteDir, audioDir, fileDate);
 
-      // 1) 扫描今日日期文件夹下的笔记，重编号
-      const todayNotes = allFiles
-        .filter((f) => f.path.startsWith(noteDir + "/") && f.extension === "md")
-        .sort((a, b) => {
-          const na = this.extractNum(a.name);
-          const nb = this.extractNum(b.name);
-          return na - nb;
-        });
+      // 2) 找一个还没被占用的序号
+      const todayNotes = listVoiceNotes(vault, noteDir, fileDate);
+      const baseName = findFreeBaseName(
+        vault,
+        noteDir,
+        audioDir,
+        fileDate,
+        todayNotes.length + 1
+      );
 
-      for (let i = 0; i < todayNotes.length; i++) {
-        const oldNum = this.extractNum(todayNotes[i].name);
-        const newNum = i + 1;
-        if (oldNum === newNum) continue;
-
-        const newName = `${fileDate}-${pad(newNum)}.md`;
-        const newPath = `${noteDir}/${newName}`;
-        const existing = this.plugin.app.vault.getAbstractFileByPath(newPath);
-        if (existing instanceof TFile && existing.path !== todayNotes[i].path) {
-          await this.plugin.app.vault.delete(existing);
-        }
-        await this.plugin.app.vault.rename(todayNotes[i], newPath);
-
-        // 同步重命名日期文件夹下的音频（支持多种扩展名）
-        const audioExts = ["webm", "mp4", "ogg", "wav", "aac", "mp3"];
-        for (const ext of audioExts) {
-          const oldAudioPath = `${audioDir}/${fileDate}-${pad(oldNum)}.${ext}`;
-          const oldAudio = allFiles.find((f) => f.path === oldAudioPath);
-          if (oldAudio) {
-            const newAudioPath = `${audioDir}/${fileDate}-${pad(newNum)}.${ext}`;
-            const existingAudio = this.plugin.app.vault.getAbstractFileByPath(newAudioPath);
-            if (existingAudio instanceof TFile && existingAudio.path !== oldAudio.path) {
-              await this.plugin.app.vault.delete(existingAudio);
-            }
-            await this.plugin.app.vault.rename(oldAudio, newAudioPath);
-            break; // 找到对应扩展名后停止
-          }
-        }
-      }
-
-      const nextNum = pad(todayNotes.length + 1);
-      const baseName = `${fileDate}-${nextNum}`;
-
-      // 2) 保存音频到 {audioDir}/
+      // 3) 保存录音
+      let audioEmbed = "";
       if (this.lastAudioBlob) {
         // 从 MIME 类型推断正确扩展名，保证播放器能识别
         const ext = this.getAudioExtension(this.lastAudioBlob.type);
         const audioPath = `${audioDir}/${baseName}.${ext}`;
-        // 确保日期文件夹存在
-        const audioDirObj = this.plugin.app.vault.getAbstractFileByPath(audioDir);
-        if (!audioDirObj) {
-          await this.plugin.app.vault.createFolder(audioDir);
-        }
-        // 删旧文件避免冲突
-        const existingAudio = this.plugin.app.vault.getAbstractFileByPath(audioPath);
-        if (existingAudio instanceof TFile) {
-          await this.plugin.app.vault.delete(existingAudio);
-        }
+        await ensureFolder(vault, audioDir);
         const buffer = await this.lastAudioBlob.arrayBuffer();
-        await this.plugin.app.vault.createBinary(audioPath, buffer);
-
-        // 3) 创建笔记到 {noteDir}/
-        const notePath = `${noteDir}/${baseName}.md`;
-        // 确保笔记日期文件夹存在
-        const noteDirObj = this.plugin.app.vault.getAbstractFileByPath(noteDir);
-        if (!noteDirObj) {
-          await this.plugin.app.vault.createFolder(noteDir);
-        }
-        // 删旧笔记避免冲突
-        const oldNote = this.plugin.app.vault.getAbstractFileByPath(notePath);
-        if (oldNote instanceof TFile) {
-          await this.plugin.app.vault.delete(oldNote);
-        }
-
-        const audioEmbed = `\n![[${audioPath}]]\n`;
-        const noteContent = `${baseName}\n\n#voice/${fileDate}\n${audioEmbed}\n\n${text}\n`;
-        const noteFile = await this.plugin.app.vault.create(notePath, noteContent);
-        this.createdNote = noteFile;
-
-        // 4) 打开笔记
-        const leaf = this.plugin.app.workspace.getLeaf(false);
-        await leaf.openFile(noteFile);
-
-        new Notice(`✅ 已创建语音笔记`);
-      } else {
-        // 没有音频文件（理论上不会发生）
-        const notePath = `${noteDir}/${baseName}.md`;
-        const noteDirObj = this.plugin.app.vault.getAbstractFileByPath(noteDir);
-        if (!noteDirObj) {
-          await this.plugin.app.vault.createFolder(noteDir);
-        }
-        const oldNote = this.plugin.app.vault.getAbstractFileByPath(notePath);
-        if (oldNote instanceof TFile) {
-          await this.plugin.app.vault.delete(oldNote);
-        }
-        const noteContent = `${baseName}\n\n#voice/${fileDate}\n\n${text}\n`;
-        const noteFile = await this.plugin.app.vault.create(notePath, noteContent);
-        this.createdNote = noteFile;
-        const leaf = this.plugin.app.workspace.getLeaf(false);
-        await leaf.openFile(noteFile);
-        new Notice(`✅ 已创建语音笔记`);
+        await vault.createBinary(audioPath, buffer);
+        audioEmbed = `\n![[${audioPath}]]\n`;
       }
+
+      // 4) 创建笔记
+      const notePath = `${noteDir}/${baseName}.md`;
+      await ensureFolder(vault, noteDir);
+      const noteContent = `${baseName}\n\n#voice/${fileDate}\n${audioEmbed}\n\n${text}\n`;
+      const noteFile = await vault.create(notePath, noteContent);
+      this.createdNote = noteFile;
+
+      // 5) 打开笔记
+      const leaf = this.plugin.app.workspace.getLeaf(false);
+      await leaf.openFile(noteFile);
+
+      new Notice(`✅ 已创建语音笔记`);
     } catch (err) {
       new Notice(`❌ 创建笔记失败: ${err}`);
     }
@@ -687,12 +629,6 @@ export class FloatingRecorder {
     if (mime.includes("aac")) return "aac";
     if (mime.includes("mp3")) return "mp3";
     return "webm"; // 默认
-  }
-
-  /** 从文件名提取序号，如 "2026-07-17-02.md" → 2 */
-  private extractNum(fileName: string): number {
-    const match = fileName.match(/-(\d+)\.\w+$/);
-    return match ? parseInt(match[1], 10) : 9999;
   }
 
   /** 切换模式 */
@@ -772,8 +708,8 @@ export class FloatingRecorder {
     this.dragStartY = this.clientY(e);
     this.panelStartX = this.panelEl.offsetLeft;
     this.panelStartY = this.panelEl.offsetTop;
-    this.panelEl.style.cursor = "grabbing";
-    this.panelEl.style.opacity = "0.85";
+    // 拖动后改为按 left/top 定位（见样式表 .vs-floating-panel.is-positioned）
+    this.panelEl.addClass("is-dragging", "is-positioned");
   }
 
   private onDragMove(e: MouseEvent | TouchEvent) {
@@ -783,15 +719,12 @@ export class FloatingRecorder {
     const dy = this.clientY(e) - this.dragStartY;
     this.panelEl.style.left = `${this.panelStartX + dx}px`;
     this.panelEl.style.top = `${this.panelStartY + dy}px`;
-    this.panelEl.style.right = "auto";
-    this.panelEl.style.bottom = "auto";
   }
 
   private onDragEnd() {
     if (!this.isDragging) return;
     this.isDragging = false;
-    this.panelEl.style.cursor = "grab";
-    this.panelEl.style.opacity = "1";
+    this.panelEl.removeClass("is-dragging");
     try {
       localStorage.setItem(
         FloatingRecorder.POSITION_KEY,
@@ -803,23 +736,28 @@ export class FloatingRecorder {
     } catch {}
   }
 
+  /** 恢复上次拖到的位置；没有记录时停在右下角（样式表里的默认定位） */
   private restorePosition() {
     try {
       const saved = localStorage.getItem(FloatingRecorder.POSITION_KEY);
       if (saved) {
         const pos = JSON.parse(saved);
-        if (pos.left) this.panelEl.style.left = pos.left;
-        if (pos.top) this.panelEl.style.top = pos.top;
-        this.panelEl.style.right = "auto";
-        this.panelEl.style.bottom = "auto";
-        return;
+        if (pos.left && pos.top) {
+          this.panelEl.style.left = pos.left;
+          this.panelEl.style.top = pos.top;
+          this.panelEl.addClass("is-positioned");
+          return;
+        }
       }
     } catch {}
+  }
 
-    this.panelEl.style.right = "24px";
-    this.panelEl.style.bottom = "80px";
-    this.panelEl.style.left = "auto";
-    this.panelEl.style.top = "auto";
+  /** 切换录音按钮的外观：idle / recording（录音中）/ busy（识别或润色中）/ interrupted（录音中断） */
+  private setMicLook(look: "idle" | "recording" | "busy" | "interrupted") {
+    this.micBtn.removeClass("is-recording", "is-busy", "is-interrupted");
+    if (look !== "idle") {
+      this.micBtn.addClass(`is-${look}`);
+    }
   }
 
   // ── 计时器 ─────────────────────────────────
@@ -847,7 +785,7 @@ export class FloatingRecorder {
     this.state = "idle";
     this.createdNote = null;
     this.micBtn.textContent = "🎤";
-    this.micBtn.style.background = "";
+    this.setMicLook("idle");
     this.micBtn.removeAttribute("disabled");
     this.durationEl.textContent = "";
     this.cleanupDurationTimer();

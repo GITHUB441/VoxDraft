@@ -11,7 +11,12 @@
 
 .vs-floating-panel {
   position: fixed;
-  display: none;              /* 默认隐藏，open() 时显示 */
+  display: none;              /* 默认隐藏，打开时加上 is-open */
+  /* 默认停在右下角；拖动过以后改为 is-positioned 的定位方式 */
+  right: 24px;
+  bottom: 80px;
+  left: auto;
+  top: auto;
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
@@ -28,6 +33,35 @@
 
 .vs-floating-panel:hover {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.vs-floating-panel.is-open {
+  display: flex;
+}
+
+/* 拖动过或保存过位置：改为按 left/top 定位（具体坐标由录音条写入） */
+.vs-floating-panel.is-positioned {
+  right: auto;
+  bottom: auto;
+}
+
+.vs-floating-panel.is-dragging {
+  cursor: grabbing;
+  opacity: 0.85;
+}
+
+/* 录音按钮的几种状态 */
+.vs-floating-mic.is-recording {
+  background: var(--text-error);
+  color: #ffffff;
+}
+
+.vs-floating-mic.is-busy {
+  background: var(--interactive-accent);
+}
+
+.vs-floating-mic.is-interrupted {
+  background: var(--color-orange);
 }
 
 /* 录音按钮（放大以便手机端触摸） */

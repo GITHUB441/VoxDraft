@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { stub } from "./obsidian-stub";
+import { noteTests } from "./notes.test";
 import { normalizeSettings } from "../src/settings";
 import {
   LLM_PRESETS,
@@ -265,6 +266,8 @@ test("风格在四种之间循环切换", () => {
   assert.equal(nextPolishStyle("formal"), "concise");
   assert.equal(nextPolishStyle("raw"), "formal");
 });
+
+tests.push(...noteTests);
 
 let failed = 0;
 for (const [name, fn] of tests) {

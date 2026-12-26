@@ -1,7 +1,7 @@
 /**
  * 测试用的 obsidian 模块替身
  *
- * 只实现网络请求，测试用例通过 stub.handler 决定每次请求的返回内容，
+ * 只实现网络请求和文件类型，测试用例通过 stub.handler 决定每次请求的返回内容，
  * 这样无需真实密钥就能验证请求地址、请求头和错误处理。
  */
 
@@ -31,3 +31,27 @@ export class Plugin {}
 export class PluginSettingTab {}
 export class Setting {}
 export function addIcon(): void {}
+
+/** 与 Obsidian 的 normalizePath 行为一致的最小实现 */
+export function normalizePath(path: string): string {
+  const trimmed = path.trim();
+  if (!trimmed) return "/";
+  return trimmed
+    .replace(/([\\/])+/g, "/")
+    .replace(/^\/+|\/+$/g, "");
+}
+
+export class TAbstractFile {
+  path!: string;
+}
+
+export class TFile extends TAbstractFile {
+  name!: string;
+  basename!: string;
+  extension!: string;
+}
+
+export class TFolder extends TAbstractFile {
+  name!: string;
+  children!: TAbstractFile[];
+}

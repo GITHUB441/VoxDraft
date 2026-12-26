@@ -50,7 +50,19 @@ The recognized text is written first, then the polished version replaces it in t
 
 ## Installation
 
-Copy `main.js`, `manifest.json`, and `styles.css` to `<vault>/.obsidian/plugins/voice-scribe/` and enable the plugin under **Settings → Community plugins**.
+### Community directory
+
+Once Voice Scribe is listed, open **Settings → Community plugins → Browse**, search for "Voice Scribe", and select **Install**.
+
+### Manual installation
+
+1. Download `main.js`, `manifest.json`, and `styles.css` from the [latest release](https://github.com/GITHUB441/Voice-Scribe/releases).
+2. Create a folder named `voice-scribe` under `<vault>/.obsidian/plugins/` and copy the three files into it.
+3. Reload Obsidian (or press the refresh button in **Settings → Community plugins**) and enable **Voice Scribe**.
+
+## Configuration
+
+See [配置](#配置) below for the list of speech-to-text and polishing providers. Both a speech-to-text provider and a polishing model must be configured before recording.
 
 ## 配置
 
@@ -92,7 +104,15 @@ Copy `main.js`, `manifest.json`, and `styles.css` to `<vault>/.obsidian/plugins/
 - **笔记存放文件夹**：笔记模式下 `.md` 文件的存放位置
 - **音频存放文件夹**：录音文件的存放位置
 
-两者都会按日期自动建立子文件夹。
+两者都会按日期自动建立子文件夹，文件名形如 `2026-07-17/2026-07-17-01.md`。新录音会补齐当天语音笔记的空号：如果中间的笔记被删掉，后面的笔记和录音会依次前移。插件只改名的对象是自己生成的笔记，任何情况下都不会删除已有文件。
+
+## Acknowledgements
+
+Voice Scribe began as a fork of [AI Voice Polish](https://github.com/pangtouyu717/obsidian-ai-voice-polish) by [PangTouyu717](https://github.com/pangtouyu717), released under the MIT License. It has since been extended with support for multiple polishing providers and models, a style switcher on the floating bar, and safer note handling. The original copyright notice is retained in the license.
+
+## 致谢
+
+Voice Scribe 基于 [PangTouyu717](https://github.com/pangtouyu717) 的 [AI Voice Polish](https://github.com/pangtouyu717/obsidian-ai-voice-polish)（MIT 许可证）改造而来，在此基础上增加了多厂商多模型的润色支持、录音条上的风格切换，以及更安全的笔记处理方式。原作者的版权声明保留在许可证中。
 
 ## Development
 
@@ -102,6 +122,8 @@ npm run build   # outputs main.js
 npm test        # runs the test suite, no network or API keys needed
 ```
 
+Releases are built automatically by GitHub Actions whenever a version tag is pushed. The tag must match the `version` in `manifest.json`.
+
 ## License
 
-MIT
+MIT. The license file keeps both the current maintainer's notice and the original author's notice.

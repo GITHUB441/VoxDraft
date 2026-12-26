@@ -96,13 +96,13 @@ export class VoiceScribeSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h2", { text: "Voice Scribe 设置" });
-
     // ════════════════════════════════════════════
     //  语音转文字（STT）
     // ════════════════════════════════════════════
 
-    containerEl.createEl("h3", { text: "🎤 语音转文字（STT）" });
+    new Setting(containerEl)
+      .setName("🎤 语音转文字（STT）")
+      .setHeading();
 
     // STT 服务商选择
     new Setting(containerEl)
@@ -269,7 +269,9 @@ export class VoiceScribeSettingTab extends PluginSettingTab {
     //  文件存放路径
     // ════════════════════════════════════════════
 
-    containerEl.createEl("h3", { text: "📂 文件存放路径" });
+    new Setting(containerEl)
+      .setName("📂 文件存放路径")
+      .setHeading();
 
     containerEl.createEl("p", {
       text: "笔记模式和音频文件的存放位置，相对于 vault 根目录。留空表示 vault 根目录。",

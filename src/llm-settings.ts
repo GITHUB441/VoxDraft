@@ -45,7 +45,9 @@ export class LLMSettingsSection {
     const preset = getLLMPreset(llm.provider);
     const saved = llm.providers[preset.id];
 
-    containerEl.createEl("h3", { text: "✍️ 文本润色（大模型）" });
+    new Setting(containerEl)
+      .setName("✍️ 文本润色（大模型）")
+      .setHeading();
 
     containerEl.createEl("p", {
       text: "选择用于润色的模型服务商。每家厂商的配置分别保存，切换后不会丢失。",
