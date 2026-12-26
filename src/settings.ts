@@ -1,5 +1,5 @@
 import { App, Notice, PluginSettingTab, Setting } from "obsidian";
-import VoiceScribePlugin from "./main";
+import VoxDraftPlugin from "./main";
 import { STTProviderType, STT_PROVIDER_LABELS } from "./services/stt-provider";
 import { testVolcengineConnection } from "./services/volcengine-stt";
 import { testQwenConnection } from "./services/qwen-stt";
@@ -10,7 +10,7 @@ import { LLMSettingsSection } from "./llm-settings";
 /**
  * 插件设置项
  */
-export interface VoiceScribeSettings {
+export interface VoxDraftSettings {
   // ── STT 服务商 ──
   /** STT 服务商类型 */
   sttProvider: STTProviderType;
@@ -51,7 +51,7 @@ export interface VoiceScribeSettings {
 /** 录音条模式：插入到光标位置，或新建笔记 */
 export type RecorderMode = "insert" | "note";
 
-export const DEFAULT_SETTINGS: VoiceScribeSettings = {
+export const DEFAULT_SETTINGS: VoxDraftSettings = {
   sttProvider: "volcengine",
   volcAccessKey: "",
   volcSecretKey: "",
@@ -75,7 +75,7 @@ export const DEFAULT_SETTINGS: VoiceScribeSettings = {
  */
 export function normalizeSettings(
   saved: Record<string, unknown>
-): VoiceScribeSettings {
+): VoxDraftSettings {
   const defaults = createDefaultLLMSettings();
   const savedLLM = (saved.llm ?? {}) as Partial<LLMSettings>;
 
@@ -94,14 +94,14 @@ export function normalizeSettings(
   return Object.assign({}, DEFAULT_SETTINGS, saved, {
     llm,
     recorderMode,
-  }) as VoiceScribeSettings;
+  }) as VoxDraftSettings;
 }
 
-export class VoiceScribeSettingTab extends PluginSettingTab {
-  plugin: VoiceScribePlugin;
+export class VoxDraftSettingTab extends PluginSettingTab {
+  plugin: VoxDraftPlugin;
   private llmSection: LLMSettingsSection;
 
-  constructor(app: App, plugin: VoiceScribePlugin) {
+  constructor(app: App, plugin: VoxDraftPlugin) {
     super(app, plugin);
     this.plugin = plugin;
     this.llmSection = new LLMSettingsSection(plugin, () => this.display());

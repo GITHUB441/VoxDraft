@@ -6,7 +6,7 @@
  */
 
 import { ButtonComponent, Setting } from "obsidian";
-import VoiceScribePlugin from "./main";
+import VoxDraftPlugin from "./main";
 import {
   LLM_PRESETS,
   LLMProviderType,
@@ -21,16 +21,16 @@ import {
 } from "./services/ai-service";
 
 /** 模型输入框的候选列表 id */
-const MODEL_LIST_ID = "vs-llm-model-suggestions";
+const MODEL_LIST_ID = "vd-llm-model-suggestions";
 
 export class LLMSettingsSection {
-  private plugin: VoiceScribePlugin;
+  private plugin: VoxDraftPlugin;
   /** 配置改动后需要重绘整个设置页 */
   private rerender: () => void;
   /** 最近一次从厂商拉取到的模型列表，仅用于界面选择，不写入设置 */
   private fetchedModels: string[] = [];
 
-  constructor(plugin: VoiceScribePlugin, rerender: () => void) {
+  constructor(plugin: VoxDraftPlugin, rerender: () => void) {
     this.plugin = plugin;
     this.rerender = rerender;
   }

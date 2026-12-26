@@ -1,5 +1,5 @@
 /*
-  Voice Scribe — Obsidian Plugin Styles
+  VoxDraft — Obsidian Plugin Styles
 
   遵循 Obsidian 主题变量体系：
   - 使用 var() 引用主题色，保证明暗主题自适应
@@ -9,7 +9,7 @@
    浮动录音条 — 可拖动小浮窗
    ────────────────────────────────────────────── */
 
-.vs-floating-panel {
+.vd-floating-panel {
   position: fixed;
   display: none;              /* 默认隐藏，打开时加上 is-open */
   /* 默认停在右下角；拖动过以后改为 is-positioned 的定位方式 */
@@ -31,41 +31,41 @@
   white-space: nowrap;
 }
 
-.vs-floating-panel:hover {
+.vd-floating-panel:hover {
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
 
-.vs-floating-panel.is-open {
+.vd-floating-panel.is-open {
   display: flex;
 }
 
 /* 拖动过或保存过位置：改为按 left/top 定位（具体坐标由录音条写入） */
-.vs-floating-panel.is-positioned {
+.vd-floating-panel.is-positioned {
   right: auto;
   bottom: auto;
 }
 
-.vs-floating-panel.is-dragging {
+.vd-floating-panel.is-dragging {
   cursor: grabbing;
   opacity: 0.85;
 }
 
 /* 录音按钮的几种状态 */
-.vs-floating-mic.is-recording {
+.vd-floating-mic.is-recording {
   background: var(--text-error);
   color: #ffffff;
 }
 
-.vs-floating-mic.is-busy {
+.vd-floating-mic.is-busy {
   background: var(--interactive-accent);
 }
 
-.vs-floating-mic.is-interrupted {
+.vd-floating-mic.is-interrupted {
   background: var(--color-orange);
 }
 
 /* 录音按钮（放大以便手机端触摸） */
-.vs-floating-mic {
+.vd-floating-mic {
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -83,17 +83,17 @@
   line-height: 1;
 }
 
-.vs-floating-mic:hover {
+.vd-floating-mic:hover {
   filter: brightness(1.15);
 }
 
-.vs-floating-mic:disabled {
+.vd-floating-mic:disabled {
   opacity: 0.6;
   cursor: not-allowed;
 }
 
 /* 模式切换按钮 */
-.vs-floating-mode {
+.vd-floating-mode {
   width: 30px;
   height: 30px;
   border-radius: 6px;
@@ -110,13 +110,13 @@
   line-height: 1;
 }
 
-.vs-floating-mode:hover {
+.vd-floating-mode:hover {
   background: var(--background-modifier-border-hover);
   color: var(--text-normal);
 }
 
 /* 润色风格按钮（显示当前风格名称，点击切换） */
-.vs-floating-style {
+.vd-floating-style {
   height: 30px;
   padding: 0 8px;
   border-radius: 6px;
@@ -132,13 +132,13 @@
   line-height: 1;
 }
 
-.vs-floating-style:hover {
+.vd-floating-style:hover {
   background: var(--background-modifier-border-hover);
   color: var(--text-normal);
 }
 
 /* 状态文字 */
-.vs-floating-status {
+.vd-floating-status {
   color: var(--text-muted);
   font-size: 13px;
   min-width: 60px;
@@ -146,7 +146,7 @@
 }
 
 /* 录制时长 */
-.vs-floating-duration {
+.vd-floating-duration {
   color: var(--text-accent);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -156,7 +156,7 @@
 }
 
 /* 关闭按钮（放大以便手机端触摸） */
-.vs-floating-close {
+.vd-floating-close {
   width: 28px;
   height: 28px;
   border-radius: 6px;
@@ -172,17 +172,17 @@
   line-height: 1;
 }
 
-.vs-floating-close:hover {
+.vd-floating-close:hover {
   background: var(--background-modifier-border-hover);
   color: var(--text-normal);
 }
 
 /* 状态栏指示器 */
-.vs-status-bar-recording {
+.vd-status-bar-recording {
   color: var(--text-error);
   font-weight: 600;
 }
 
-.vs-status-bar-idle {
+.vd-status-bar-idle {
   color: var(--text-muted);
 }

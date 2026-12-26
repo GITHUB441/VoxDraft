@@ -8,7 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const outDir = mkdtempSync(join(tmpdir(), "vs-test-"));
+const outDir = mkdtempSync(join(tmpdir(), "vd-test-"));
 const outFile = join(outDir, "test.mjs");
 
 try {

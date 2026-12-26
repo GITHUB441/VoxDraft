@@ -1,5 +1,5 @@
 {
-  "name": "voice-scribe",
+  "name": "voxdraft",
   "version": "0.1.1",
   "description": "Record your voice, transcribe it, polish the text with the AI model of your choice, and insert it at your cursor or into a new note.",
   "main": "main.js",
@@ -15,9 +15,9 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/GITHUB441/Voice-Scribe"
+    "url": "https://github.com/GITHUB441/VoxDraft"
   },
-  "homepage": "https://github.com/GITHUB441/Voice-Scribe",
+  "homepage": "https://github.com/GITHUB441/VoxDraft",
   "devDependencies": {
     "@types/node": "^20.11.0",
     "builtin-modules": "^3.3.0",

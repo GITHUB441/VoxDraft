@@ -3,7 +3,7 @@ import {
   MarkdownView,
   TFile,
 } from "obsidian";
-import VoiceScribePlugin from "../main";
+import VoxDraftPlugin from "../main";
 import { AudioRecorder, AudioData } from "../services/audio-recorder";
 import {
   createSTTProvider,
@@ -37,7 +37,7 @@ type RecorderState = "idle" | "recording" | "stt" | "polishing" | "done";
  * - 不阻塞其他交互，可拖动
  */
 export class FloatingRecorder {
-  private plugin: VoiceScribePlugin;
+  private plugin: VoxDraftPlugin;
   private recorder: AudioRecorder;
   private sttProvider: STTProvider;
 
@@ -90,9 +90,9 @@ export class FloatingRecorder {
   private recordStartTime = 0;
 
   // 位置存储 key
-  private static POSITION_KEY = "vs-floating-pos";
+  private static POSITION_KEY = "vd-floating-pos";
 
-  constructor(plugin: VoiceScribePlugin) {
+  constructor(plugin: VoxDraftPlugin) {
     this.plugin = plugin;
     this.recorder = new AudioRecorder();
     this.sttProvider = createSTTProvider(plugin.settings);
@@ -120,18 +120,18 @@ export class FloatingRecorder {
 
   private createPanel() {
     this.panelEl = document.createElement("div");
-    this.panelEl.className = "vs-floating-panel";
+    this.panelEl.className = "vd-floating-panel";
 
     // 录音按钮
     this.micBtn = document.createElement("button");
-    this.micBtn.className = "vs-floating-mic";
+    this.micBtn.className = "vd-floating-mic";
     this.micBtn.textContent = "🎤";
     this.micBtn.addEventListener("click", () => this.handleMicClick());
     this.panelEl.appendChild(this.micBtn);
 
     // 模式切换按钮
     this.modeBtn = document.createElement("button");
-    this.modeBtn.className = "vs-floating-mode";
+    this.modeBtn.className = "vd-floating-mode";
     this.modeBtn.textContent = "📝";
     this.modeBtn.title = "插入模式：文字插入光标位置";
     this.modeBtn.addEventListener("click", () => this.toggleMode());
@@ -139,26 +139,26 @@ export class FloatingRecorder {
 
     // 润色风格按钮：点击在几种风格间循环切换，省去每次都进设置
     this.styleBtn = document.createElement("button");
-    this.styleBtn.className = "vs-floating-style";
+    this.styleBtn.className = "vd-floating-style";
     this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
     this.updateStyleButton();
     this.panelEl.appendChild(this.styleBtn);
 
     // 状态文字
     this.statusEl = document.createElement("span");
-    this.statusEl.className = "vs-floating-status";
+    this.statusEl.className = "vd-floating-status";
     this.statusEl.textContent = "点击录音";
     this.panelEl.appendChild(this.statusEl);
 
     // 时长
     this.durationEl = document.createElement("span");
-    this.durationEl.className = "vs-floating-duration";
+    this.durationEl.className = "vd-floating-duration";
     this.durationEl.textContent = "";
     this.panelEl.appendChild(this.durationEl);
 
     // 关闭按钮
     const closeBtn = document.createElement("button");
-    closeBtn.className = "vs-floating-close";
+    closeBtn.className = "vd-floating-close";
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", () => this.close());
     this.panelEl.appendChild(closeBtn);
@@ -771,7 +771,7 @@ export class FloatingRecorder {
     this.dragStartY = this.clientY(e);
     this.panelStartX = this.panelEl.offsetLeft;
     this.panelStartY = this.panelEl.offsetTop;
-    // 拖动后改为按 left/top 定位（见样式表 .vs-floating-panel.is-positioned）
+    // 拖动后改为按 left/top 定位（见样式表 .vd-floating-panel.is-positioned）
     this.panelEl.addClass("is-dragging", "is-positioned");
   }
 

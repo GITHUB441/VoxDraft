@@ -19,7 +19,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/main.ts
 var main_exports = {};
 __export(main_exports, {
-  default: () => VoiceScribePlugin
+  default: () => VoxDraftPlugin
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian9 = require("obsidian");
@@ -1163,33 +1163,33 @@ var _FloatingRecorder = class _FloatingRecorder {
   // ── 面板创建 ────────────────────────────────
   createPanel() {
     this.panelEl = document.createElement("div");
-    this.panelEl.className = "vs-floating-panel";
+    this.panelEl.className = "vd-floating-panel";
     this.micBtn = document.createElement("button");
-    this.micBtn.className = "vs-floating-mic";
+    this.micBtn.className = "vd-floating-mic";
     this.micBtn.textContent = "\u{1F3A4}";
     this.micBtn.addEventListener("click", () => this.handleMicClick());
     this.panelEl.appendChild(this.micBtn);
     this.modeBtn = document.createElement("button");
-    this.modeBtn.className = "vs-floating-mode";
+    this.modeBtn.className = "vd-floating-mode";
     this.modeBtn.textContent = "\u{1F4DD}";
     this.modeBtn.title = "\u63D2\u5165\u6A21\u5F0F\uFF1A\u6587\u5B57\u63D2\u5165\u5149\u6807\u4F4D\u7F6E";
     this.modeBtn.addEventListener("click", () => this.toggleMode());
     this.panelEl.appendChild(this.modeBtn);
     this.styleBtn = document.createElement("button");
-    this.styleBtn.className = "vs-floating-style";
+    this.styleBtn.className = "vd-floating-style";
     this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
     this.updateStyleButton();
     this.panelEl.appendChild(this.styleBtn);
     this.statusEl = document.createElement("span");
-    this.statusEl.className = "vs-floating-status";
+    this.statusEl.className = "vd-floating-status";
     this.statusEl.textContent = "\u70B9\u51FB\u5F55\u97F3";
     this.panelEl.appendChild(this.statusEl);
     this.durationEl = document.createElement("span");
-    this.durationEl.className = "vs-floating-duration";
+    this.durationEl.className = "vd-floating-duration";
     this.durationEl.textContent = "";
     this.panelEl.appendChild(this.durationEl);
     const closeBtn = document.createElement("button");
-    closeBtn.className = "vs-floating-close";
+    closeBtn.className = "vd-floating-close";
     closeBtn.textContent = "\xD7";
     closeBtn.addEventListener("click", () => this.close());
     this.panelEl.appendChild(closeBtn);
@@ -1771,7 +1771,7 @@ ${text}
   }
 };
 // 位置存储 key
-_FloatingRecorder.POSITION_KEY = "vs-floating-pos";
+_FloatingRecorder.POSITION_KEY = "vd-floating-pos";
 var FloatingRecorder = _FloatingRecorder;
 
 // src/settings.ts
@@ -1779,7 +1779,7 @@ var import_obsidian8 = require("obsidian");
 
 // src/llm-settings.ts
 var import_obsidian7 = require("obsidian");
-var MODEL_LIST_ID = "vs-llm-model-suggestions";
+var MODEL_LIST_ID = "vd-llm-model-suggestions";
 var LLMSettingsSection = class {
   constructor(plugin, rerender) {
     /** 最近一次从厂商拉取到的模型列表，仅用于界面选择，不写入设置 */
@@ -1977,7 +1977,7 @@ function normalizeSettings(saved) {
     recorderMode
   });
 }
-var VoiceScribeSettingTab = class extends import_obsidian8.PluginSettingTab {
+var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -2133,7 +2133,7 @@ var VoiceScribeSettingTab = class extends import_obsidian8.PluginSettingTab {
 
 // src/main.ts
 var MIC_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
-var VoiceScribePlugin = class extends import_obsidian9.Plugin {
+var VoxDraftPlugin = class extends import_obsidian9.Plugin {
   constructor() {
     super(...arguments);
     this.floatingRecorder = null;
@@ -2141,23 +2141,23 @@ var VoiceScribePlugin = class extends import_obsidian9.Plugin {
   async onload() {
     await this.loadSettings();
     this.statusBarItem = this.addStatusBarItem();
-    this.statusBarItem.addClass("vs-status-bar-idle");
+    this.statusBarItem.addClass("vd-status-bar-idle");
     this.statusBarItem.textContent = "\u{1F399} \u5F85\u547D";
-    (0, import_obsidian9.addIcon)("vs-mic", MIC_ICON);
+    (0, import_obsidian9.addIcon)("vd-mic", MIC_ICON);
     this.floatingRecorder = new FloatingRecorder(this);
     this.addCommand({
       id: "open-voice-recorder",
       name: "\u6253\u5F00\u8BED\u97F3\u5F55\u5236\u5668",
-      icon: "vs-mic",
+      icon: "vd-mic",
       callback: () => {
         this.openRecorder();
       }
     });
-    const ribbonIcon = this.addRibbonIcon("message-square", "Voice Scribe", () => {
+    const ribbonIcon = this.addRibbonIcon("message-square", "VoxDraft", () => {
       this.openRecorder();
     });
-    ribbonIcon.setAttribute("data-vs-ribbon", "true");
-    this.addSettingTab(new VoiceScribeSettingTab(this.app, this));
+    ribbonIcon.setAttribute("data-vd-ribbon", "true");
+    this.addSettingTab(new VoxDraftSettingTab(this.app, this));
   }
   onunload() {
     if (this.floatingRecorder) {
@@ -2176,8 +2176,8 @@ var VoiceScribePlugin = class extends import_obsidian9.Plugin {
     if (!this.statusBarItem)
       return;
     this.statusBarItem.textContent = text;
-    this.statusBarItem.removeClass("vs-status-bar-idle", "vs-status-bar-recording");
-    this.statusBarItem.addClass(isRecording ? "vs-status-bar-recording" : "vs-status-bar-idle");
+    this.statusBarItem.removeClass("vd-status-bar-idle", "vd-status-bar-recording");
+    this.statusBarItem.addClass(isRecording ? "vd-status-bar-recording" : "vd-status-bar-idle");
   }
   async loadSettings() {
     var _a;
