@@ -1,0 +1,23 @@
+{
+  "name": "voice-scribe",
+  "version": "0.1.0",
+  "description": "Obsidian plugin: record your voice, transcribe it, polish the text with any OpenAI-compatible model, and write it into your notes.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node build.mjs dev",
+    "build": "node build.mjs build",
+    "test": "node tests/run.mjs",
+    "typecheck": "tsc --noEmit --strictNullChecks --noImplicitAny --target ES6 --module ESNext --moduleResolution bundler --lib DOM,ES5,ES6,ES7 --isolatedModules --importHelpers --skipLibCheck src/main.ts",
+    "prepublish": "npm run build"
+  },
+  "keywords": ["obsidian", "plugin", "voice", "speech-to-text", "ai", "writing"],
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.20.0",
+    "obsidian": "^1.5.0",
+    "tslib": "^2.6.0",
+    "typescript": "^5.3.0"
+  }
+}

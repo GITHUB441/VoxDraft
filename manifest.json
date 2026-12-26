@@ -1,0 +1,11 @@
+{
+  "id": "voice-scribe",
+  "name": "Voice Scribe",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "语音录制 → 识别 → AI 润色 → 写入笔记，支持多家语音识别服务商和模型厂商。",
+  "author": "",
+  "authorUrl": "",
+  "fundingUrl": "",
+  "isDesktopOnly": false
+}

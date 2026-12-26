@@ -1,1 +1,107 @@
-# Voice-Scribe
+# Voice Scribe
+
+> Record your voice → AI polishes the text → straight into your notes.
+
+Record your voice, let an AI model polish the transcription, and insert it at your cursor or into a new note. Works with many speech-to-text providers and many model providers, and handles mixed Chinese/English speech.
+
+[中文说明 ↓](#功能)
+
+## Features
+
+- 🎙 **Voice recording** — floating, draggable bar that never blocks your editing
+- 🤖 **Multiple speech-to-text providers** — SiliconFlow / Qwen (DashScope) / Volcengine
+- ✨ **AI polishing with any model** — DeepSeek, Qwen, SiliconFlow, Doubao, Kimi, GLM, OpenAI, Gemini, local Ollama, or any OpenAI-compatible endpoint
+- ✂️ **Four polish styles** — formal / concise / casual / corrections only, switchable on the floating bar
+- 📝 **Insert mode** — text lands wherever your cursor is, in any input field
+- 🎵 **Note mode** — creates a date-organized note with the embedded audio recording
+- 📱 **Mobile support** — iOS and Android
+
+## 功能
+
+- 🎙 **语音录制** — 浮动录音条不阻塞操作，可拖到任意位置
+- 🤖 **多语音识别服务商** — 支持硅基流动 / 千问（通义 DashScope）/ 火山引擎
+- ✨ **多家厂商和模型的 AI 润色** — DeepSeek、通义千问、硅基流动、豆包、Kimi、智谱 GLM、OpenAI、Gemini、本地 Ollama，以及任意 OpenAI 兼容接口
+- ✂️ **四种润色风格** — 正式 / 简洁 / 口语化 / 仅纠错，可在录音条上直接切换
+- 📝 **插入模式** — 光标在哪个输入框，文字就插哪，不限于 Obsidian 编辑器
+- 🎵 **笔记模式** — 自动创建按日期归档的笔记，并附带可播放的录音
+- 📱 **移动端支持** — iOS 与 Android
+
+## Usage
+
+1. Open **Settings → Voice Scribe** and configure a speech-to-text provider and a polishing model.
+2. Click the ribbon icon to open the floating recorder.
+3. Click 🎤 to start recording and ⏹ to stop.
+
+The recognized text is written first, then the polished version replaces it in the background. If the original text can no longer be found (for example you edited it in the meantime), the polished text is copied to the clipboard instead.
+
+| Button | Purpose |
+|--------|---------|
+| 🎤 / ⏹ | Start / stop recording |
+| 📝 / 🎵 | Switch between insert mode and note mode |
+| 正式 / 简洁 / 口语化 / 仅纠错 | Cycle through polish styles; the choice is saved as the new default |
+
+## 使用
+
+1. 打开 **设置 → Voice Scribe**，配置语音识别服务商和润色模型。
+2. 点击左侧功能区的图标打开浮动录音条。
+3. 点击 🎤 开始录音，点击 ⏹ 结束。
+
+识别出的原文会先写入，随后在后台被替换为润色结果。如果原文已经找不到（比如中途被手动改过），润色结果会改为复制到剪贴板。
+
+## Installation
+
+Copy `main.js`, `manifest.json`, and `styles.css` to `<vault>/.obsidian/plugins/voice-scribe/` and enable the plugin under **Settings → Community plugins**.
+
+## 配置
+
+### 语音识别（STT）
+
+| 服务商 | 需要填写 |
+|--------|----------|
+| 硅基流动 | API Key |
+| 千问（DashScope） | API Key |
+| 火山引擎 | Access Key + Secret Key + App ID |
+
+### 文本润色（大模型）
+
+所有厂商都通过 OpenAI 兼容的 `/chat/completions` 接口调用。在设置中选择厂商、填写 API Key、选择模型即可。每家厂商的配置分别保存，切换不会丢失。
+
+| 厂商 | 默认模型 | 是否需要密钥 |
+|------|----------|--------------|
+| DeepSeek | `deepseek-chat` | 是 |
+| 通义千问（阿里云百炼） | `qwen-plus` | 是 |
+| 硅基流动 | `Qwen/Qwen2.5-7B-Instruct` | 是 |
+| 豆包（火山方舟） | `doubao-1-5-pro-32k-250115` | 是 |
+| 月之暗面 Kimi | `moonshot-v1-32k` | 是 |
+| 智谱 GLM | `glm-4-flash` | 是 |
+| OpenAI | `gpt-4o-mini` | 是 |
+| Google Gemini | `gemini-2.5-flash` | 是 |
+| Ollama（本地） | `qwen2.5` | 否 |
+| 自定义（任意 OpenAI 兼容接口） | 手动填写 | 可选 |
+
+- **模型**：可直接填写任意模型名，也可以点击「获取模型列表」从厂商拉取后选择
+- **接口地址**：每家厂商有预设地址，自建或海外节点可自行修改
+- **输出长度上限**：单次润色返回的最大 token 数，长录音被截断时调大
+- **润色风格**：正式 / 简洁 / 口语化 / 仅纠错，可在录音条或设置中切换
+- **自定义润色指令**：追加到提示词末尾的额外要求
+
+提示词会告知模型输入是语音识别结果，因此模型会修正明显的同音字错误、补全标点，同时保留原有语言、人名、数字和代码。支持推理模型：输出中的思考过程会被自动去掉；如果模型把输出额度全部用在思考上，会给出明确提示。
+
+### 文件存放路径
+
+- **笔记存放文件夹**：笔记模式下 `.md` 文件的存放位置
+- **音频存放文件夹**：录音文件的存放位置
+
+两者都会按日期自动建立子文件夹。
+
+## Development
+
+```bash
+npm install
+npm run build   # outputs main.js
+npm test        # runs the test suite, no network or API keys needed
+```
+
+## License
+
+MIT
