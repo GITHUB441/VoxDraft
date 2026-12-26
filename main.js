@@ -849,7 +849,13 @@ function styleInstruction(style) {
   };
   return (_a = map[style]) != null ? _a : map.formal;
 }
-function buildPolishSystemPrompt(style, extraInstructions) {
+function buildPolishSystemPrompt(style, extraInstructions, options = {}) {
+  const useMarkdown = !!options.markdown && style !== "raw";
+  const markdownRules = useMarkdown ? `- \u7528 Markdown \u6309\u8BED\u4E49\u6392\u7248\uFF1A\u8BB2\u4E86\u51E0\u4E2A\u4E0D\u540C\u4E3B\u9898\u65F6\uFF0C\u7ED9\u6BCF\u4E2A\u4E3B\u9898\u52A0\u5C0F\u6807\u9898\uFF1B\u5E76\u5217\u7684\u8981\u70B9\u3001\u6761\u4EF6\u5199\u6210\u65E0\u5E8F\u5217\u8868\uFF0C\u6709\u5148\u540E\u987A\u5E8F\u7684\u6B65\u9AA4\u5199\u6210\u6709\u5E8F\u5217\u8868\uFF1B\u5173\u952E\u672F\u8BED\u3001\u7ED3\u8BBA\u548C\u91CD\u8981\u6570\u5B57\u7528\u52A0\u7C97\u6807\u51FA
+- \u6392\u7248\u8981\u8D34\u5408\u5185\u5BB9\uFF1A\u5185\u5BB9\u7B80\u77ED\u6216\u53EA\u8BB2\u4E00\u4EF6\u4E8B\u65F6\u4E0D\u52A0\u5C0F\u6807\u9898\uFF1B\u8FDE\u8D2F\u7684\u8BBA\u8FF0\u4FDD\u6301\u81EA\u7136\u6BB5\uFF0C\u4E0D\u8981\u628A\u6BCF\u53E5\u8BDD\u90FD\u62C6\u6210\u5217\u8868\u9879
+- \u5C0F\u6807\u9898\u8981\u6982\u62EC\u8FD9\u90E8\u5206\u5728\u8BB2\u4EC0\u4E48\uFF0C\u4E0D\u8981\u7528\u300C\u7B2C\u4E00\u90E8\u5206\u300D\u8FD9\u7C7B\u6CA1\u6709\u4FE1\u606F\u7684\u6807\u9898
+- \u5C0F\u6807\u9898\u4ECE\u4E8C\u7EA7\uFF08##\uFF09\u5F00\u59CB\uFF1B\u4E0D\u8981\u4F7F\u7528\u8868\u683C\u3001\u5F15\u7528\u5757\u548C\u4EE3\u7801\u5757\uFF0C\u9664\u975E\u539F\u6587\u63CF\u8FF0\u7684\u5C31\u662F\u8FD9\u4E9B\u5185\u5BB9
+${options.title ? "- \u7B2C\u4E00\u884C\u7528\u4E00\u4E2A\u4E00\u7EA7\u6807\u9898\u6982\u62EC\u6574\u6BB5\u5185\u5BB9\uFF08# \u6807\u9898\uFF09\uFF0C\u6807\u9898\u540E\u7A7A\u4E00\u884C\u518D\u5199\u6B63\u6587\n" : ""}` : "";
   return `\u4F60\u662F\u4E00\u4F4D\u6587\u5B57\u6574\u7406\u7F16\u8F91\u3002\u7528\u6237\u53D1\u6765\u7684\u662F\u4E00\u6BB5\u8BED\u97F3\u8BC6\u522B\u8F6C\u5199\u51FA\u6765\u7684\u6587\u5B57\uFF0C\u8BF7\u6309\u4E0B\u9762\u7684\u8981\u6C42\u628A\u5B83\u6574\u7406\u6210\u901A\u987A\u7684\u6587\u5B57\u3002
 
 \u6574\u7406\u8981\u6C42\uFF1A${styleInstruction(style)}
@@ -859,7 +865,7 @@ function buildPolishSystemPrompt(style, extraInstructions) {
 - \u4FDD\u7559\u8BF4\u8BDD\u65F6\u4F7F\u7528\u7684\u8BED\u8A00\uFF0C\u4E2D\u82F1\u6587\u6DF7\u8BF4\u7684\u90E8\u5206\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u8981\u7FFB\u8BD1
 - \u4EBA\u540D\u3001\u5730\u540D\u3001\u673A\u6784\u540D\u3001\u4E13\u6709\u540D\u8BCD\u3001\u672F\u8BED\u3001\u6570\u5B57\u3001\u65E5\u671F\u3001\u4EE3\u7801\u3001\u547D\u4EE4\u3001\u6587\u4EF6\u540D\u3001\u94FE\u63A5\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u8981\u6362\u6210\u522B\u7684\u5199\u6CD5
 - \u539F\u6587\u662F\u8BED\u97F3\u8BC6\u522B\u7ED3\u679C\uFF0C\u53EF\u80FD\u5B58\u5728\u540C\u97F3\u5B57\u9519\u8BEF\u3001\u91CD\u590D\u548C\u7F3A\u5931\u7684\u6807\u70B9\uFF1B\u7ED3\u5408\u4E0A\u4E0B\u6587\u4FEE\u6B63\u660E\u663E\u7684\u8BC6\u522B\u9519\u8BEF\u5E76\u8865\u5168\u6807\u70B9
-${style === "raw" ? "" : "- \u5185\u5BB9\u8F83\u957F\u65F6\u6309\u8BED\u4E49\u5206\u6210\u82E5\u5E72\u6BB5\n"}- \u53EA\u8F93\u51FA\u6574\u7406\u540E\u7684\u6587\u5B57\uFF1A\u4E0D\u8981\u5F00\u573A\u767D\u3001\u89E3\u91CA\u3001\u603B\u7ED3\u3001\u5907\u6CE8\uFF0C\u4E5F\u4E0D\u8981\u7ED9\u5168\u6587\u52A0\u5F15\u53F7\u6216\u4EE3\u7801\u5757${extraInstructions ? `
+${style === "raw" ? "" : "- \u5185\u5BB9\u8F83\u957F\u65F6\u6309\u8BED\u4E49\u5206\u6210\u82E5\u5E72\u6BB5\n"}${markdownRules}- \u53EA\u8F93\u51FA\u6574\u7406\u540E\u7684\u6587\u5B57\uFF1A\u4E0D\u8981\u5F00\u573A\u767D\u3001\u89E3\u91CA\u3001\u603B\u7ED3\u3001\u5907\u6CE8\uFF0C\u4E5F\u4E0D\u8981\u7ED9\u5168\u6587\u52A0\u5F15\u53F7\u6216\u4EE3\u7801\u5757${extraInstructions ? `
 
 \u989D\u5916\u8981\u6C42\uFF1A${extraInstructions}` : ""}`;
 }
@@ -944,7 +950,7 @@ function describeEmptyReply(reply) {
   }
   return "\u6A21\u578B\u6CA1\u6709\u8FD4\u56DE\u4EFB\u4F55\u6587\u5B57\uFF0C\u8BF7\u91CD\u8BD5\u6216\u66F4\u6362\u6A21\u578B";
 }
-async function polishText(settings, text, style = "formal", extraInstructions) {
+async function polishText(settings, text, style = "formal", extraInstructions, options = {}) {
   if (!isLLMConfigReady(settings)) {
     throw new Error(getLLMConfigHint(settings));
   }
@@ -954,7 +960,7 @@ async function polishText(settings, text, style = "formal", extraInstructions) {
     [
       {
         role: "system",
-        content: buildPolishSystemPrompt(style, extraInstructions)
+        content: buildPolishSystemPrompt(style, extraInstructions, options)
       },
       { role: "user", content: text }
     ],
@@ -1111,8 +1117,8 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.polishedText = "";
     /** 用户录音前光标所在的元素（录音按钮不抢焦点） */
     this.savedTarget = null;
-    /** 当前模式 */
-    this.mode = "insert";
+    /** 这次录音的文字是否会写进 Markdown 环境（笔记或 Obsidian 编辑器），决定润色时要不要排版 */
+    this.polishMarkdown = false;
     /** 录音数据（笔记模式需要存到 vault） */
     this.lastAudioBlob = null;
     /** 笔记模式刚创建的笔记，后台润色完成后把正文替换进去 */
@@ -1120,6 +1126,8 @@ var _FloatingRecorder = class _FloatingRecorder {
     /** 插入原文时记录的位置（给后台润色替换用） */
     this.insertedStart = null;
     this.insertedEnd = null;
+    /** 实际插入的完整文字（可能比识别原文多出前后的换行） */
+    this.insertedRaw = "";
     // 拖动
     this.isDragging = false;
     this.dragStartX = 0;
@@ -1145,9 +1153,11 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.plugin = plugin;
     this.recorder = new AudioRecorder();
     this.sttProvider = createSTTProvider(plugin.settings);
+    this.mode = plugin.settings.recorderMode === "note" ? "note" : "insert";
     this.boundDragMove = (e) => this.onDragMove(e);
     this.boundDragEnd = () => this.onDragEnd();
     this.createPanel();
+    this.updateModeButton();
     document.addEventListener("focusin", this.boundFocusIn);
   }
   // ── 面板创建 ────────────────────────────────
@@ -1347,21 +1357,44 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.resetAll();
     }
   }
-  /** 立刻插入原文（不等待润色） */
+  /** 插入原文（不等待润色）；同时记下这次的文字会不会进入 Markdown 环境 */
   async insertRawText() {
     const text = this.rawText || this.polishedText;
     if (!text)
       return;
+    this.polishMarkdown = this.writesIntoMarkdown();
+    this.insertedStart = this.insertedEnd = null;
+    this.insertedRaw = "";
     if (this.mode === "note") {
       await this.createNoteWithAudio(text);
     } else {
       await this.insertTextAtCursor(text);
     }
   }
+  /**
+   * 这次录音的文字是否会写进能渲染 Markdown 的地方
+   *
+   * 笔记和 Obsidian 编辑器可以排版；普通输入框（搜索框、文件名等）只显示纯文本，
+   * 写进去的 # 和 ** 会原样露出来，所以不排版。
+   */
+  writesIntoMarkdown() {
+    if (!this.plugin.settings.markdownFormat)
+      return false;
+    if (this.mode === "note")
+      return true;
+    const target = this.savedTarget;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      return false;
+    }
+    return true;
+  }
   /** 后台润色：成功就把原文替换成润色结果，失败则保留原文 */
   async backgroundPolish() {
     const rawText = this.rawText;
     const noteFile = this.createdNote;
+    const markdown = this.polishMarkdown;
+    const needTitle = !!noteFile;
+    const insertion = this.insertedStart && this.insertedEnd ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText } : null;
     this.state = "polishing";
     new import_obsidian6.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
     try {
@@ -1369,7 +1402,8 @@ var _FloatingRecorder = class _FloatingRecorder {
         this.plugin.settings,
         rawText,
         this.plugin.settings.polishStyle,
-        this.plugin.settings.customPrompt || void 0
+        this.plugin.settings.customPrompt || void 0,
+        { markdown, title: needTitle }
       );
       if (!result.polished || result.polished === rawText) {
         new import_obsidian6.Notice("\u6587\u5B57\u5DF2\u7ECF\u5F88\u901A\u987A\uFF0C\u4FDD\u7559\u4E86\u539F\u6587");
@@ -1387,11 +1421,13 @@ var _FloatingRecorder = class _FloatingRecorder {
       const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
       if (view) {
         const editor = view.editor;
-        if (this.insertedStart && this.insertedEnd) {
-          editor.setSelection(this.insertedStart, this.insertedEnd);
-          if (editor.getSelection() === rawText) {
-            editor.replaceSelection(result.polished);
-            this.insertedStart = this.insertedEnd = null;
+        if (insertion) {
+          const at = insertion.text.lastIndexOf(rawText);
+          editor.setSelection(insertion.start, insertion.end);
+          if (at !== -1 && editor.getSelection() === insertion.text) {
+            editor.replaceSelection(
+              insertion.text.slice(0, at) + result.polished + insertion.text.slice(at + rawText.length)
+            );
             new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
             return;
           }
@@ -1492,9 +1528,13 @@ var _FloatingRecorder = class _FloatingRecorder {
     if (view) {
       const editor = view.editor;
       const cursor = editor.getCursor();
-      editor.replaceSelection(text);
+      const prefix = cursor.ch > 0 ? "\n\n" : "";
+      const suffix = editor.getLine(cursor.line).length > cursor.ch ? "\n" : "";
+      const inserted = prefix + text + suffix;
+      editor.replaceSelection(inserted);
       this.insertedStart = { ...cursor };
       this.insertedEnd = { ...editor.getCursor() };
+      this.insertedRaw = inserted;
       this.close();
       return;
     }
@@ -1533,15 +1573,11 @@ var _FloatingRecorder = class _FloatingRecorder {
         const buffer = await this.lastAudioBlob.arrayBuffer();
         await vault.createBinary(audioPath, buffer);
         audioEmbed = `
-![[${audioPath}]]
-`;
+![[${audioPath}]]`;
       }
       const notePath = `${noteDir}/${baseName}.md`;
       await ensureFolder(vault, noteDir);
-      const noteContent = `${baseName}
-
-#voice/${fileDate}
-${audioEmbed}
+      const noteContent = `#voice/${fileDate}${audioEmbed}
 
 ${text}
 `;
@@ -1570,19 +1606,31 @@ ${text}
       return "mp3";
     return "webm";
   }
-  /** 切换模式 */
+  /** 切换模式，并记住选择 */
   toggleMode() {
-    if (this.mode === "insert") {
-      this.mode = "note";
-      this.modeBtn.textContent = "\u{1F3B5}";
-      this.modeBtn.title = "\u7B14\u8BB0\u6A21\u5F0F\uFF1A\u65B0\u5EFA\u7B14\u8BB0 + \u5F55\u97F3\u97F3\u9891";
-      this.statusEl.textContent = "\u7B14\u8BB0+\u97F3\u9891\u6A21\u5F0F";
-    } else {
-      this.mode = "insert";
-      this.modeBtn.textContent = "\u{1F4DD}";
-      this.modeBtn.title = "\u63D2\u5165\u6A21\u5F0F\uFF1A\u6587\u5B57\u63D2\u5165\u5149\u6807\u4F4D\u7F6E";
-      this.statusEl.textContent = "\u70B9\u51FB\u5F55\u97F3";
+    this.setMode(this.mode === "insert" ? "note" : "insert");
+    void this.plugin.saveSettings();
+  }
+  setMode(mode) {
+    this.mode = mode;
+    this.plugin.settings.recorderMode = mode;
+    this.updateModeButton();
+    if (this.state === "idle") {
+      this.statusEl.textContent = this.idleStatusText();
     }
+  }
+  /** 让模式按钮显示当前模式 */
+  updateModeButton() {
+    if (this.mode === "note") {
+      this.modeBtn.textContent = "\u{1F3B5}";
+      this.modeBtn.title = "\u7B14\u8BB0\u6A21\u5F0F\uFF1A\u65B0\u5EFA .md \u7B14\u8BB0\u5E76\u4FDD\u5B58\u5F55\u97F3\uFF08\u70B9\u51FB\u5207\u6362\u4E3A\u63D2\u5165\u6A21\u5F0F\uFF09";
+    } else {
+      this.modeBtn.textContent = "\u{1F4DD}";
+      this.modeBtn.title = "\u63D2\u5165\u6A21\u5F0F\uFF1A\u6587\u5B57\u653E\u5230\u5149\u6807\u4F4D\u7F6E\uFF08\u70B9\u51FB\u5207\u6362\u4E3A\u7B14\u8BB0\u6A21\u5F0F\uFF09";
+    }
+  }
+  idleStatusText() {
+    return this.mode === "note" ? "\u7B14\u8BB0\u6A21\u5F0F\uFF1A\u65B0\u5EFA .md \u7B14\u8BB0" : "\u70B9\u51FB\u5F55\u97F3";
   }
   // ── 配置检查 ────────────────────────────────
   /** 在录音条上循环切换润色风格 */
@@ -1719,11 +1767,7 @@ ${text}
     this.cleanupDurationTimer();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.plugin.setStatusBar("\u{1F399} \u5F85\u547D", false);
-    if (this.mode === "note") {
-      this.statusEl.textContent = "\u7B14\u8BB0+\u97F3\u9891\u6A21\u5F0F";
-    } else {
-      this.statusEl.textContent = "\u70B9\u51FB\u5F55\u97F3";
-    }
+    this.statusEl.textContent = this.idleStatusText();
   }
 };
 // 位置存储 key
@@ -1843,10 +1887,16 @@ var LLMSettingsSection = class {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian7.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc(
-      "\u989D\u5916\u7684\u6DA6\u8272\u8981\u6C42\uFF0C\u4F1A\u8FFD\u52A0\u5230\u7CFB\u7EDF prompt \u672B\u5C3E\u3002\u4F8B\u5982\uFF1A\u8BF7\u4F7F\u7528 Markdown \u683C\u5F0F\u8F93\u51FA"
-    ).addTextArea(
-      (text) => text.setPlaceholder("\u4F8B\u5982\uFF1A\u4F7F\u7528\u5217\u8868\u5F62\u5F0F\u8F93\u51FA\u8981\u70B9...").setValue(this.plugin.settings.customPrompt).onChange(async (value) => {
+    new import_obsidian7.Setting(containerEl).setName("\u6309\u8BED\u4E49\u6392\u7248").setDesc(
+      "\u6DA6\u8272\u540E\u6309\u5185\u5BB9\u52A0\u4E0A\u5C0F\u6807\u9898\u3001\u5217\u8868\u548C\u52A0\u7C97\uFF0C\u5199\u8FDB\u7B14\u8BB0\u65F6\u5C31\u662F\u6392\u597D\u7248\u7684 Markdown\u3002\u300C\u4EC5\u7EA0\u9519\u300D\u98CE\u683C\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u6392\u7248"
+    ).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.markdownFormat).onChange(async (value) => {
+        this.plugin.settings.markdownFormat = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian7.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc("\u989D\u5916\u7684\u6DA6\u8272\u8981\u6C42\uFF0C\u4F1A\u8FFD\u52A0\u5230\u7CFB\u7EDF prompt \u672B\u5C3E\u3002\u4F8B\u5982\uFF1A\u6BCF\u4E2A\u5C0F\u6807\u9898\u4E0B\u4E0D\u8D85\u8FC7\u4E09\u6BB5").addTextArea(
+      (text) => text.setPlaceholder("\u4F8B\u5982\uFF1A\u6B65\u9AA4\u7EDF\u4E00\u7528\u6709\u5E8F\u5217\u8868\u8F93\u51FA...").setValue(this.plugin.settings.customPrompt).onChange(async (value) => {
         this.plugin.settings.customPrompt = value;
         await this.plugin.saveSettings();
       })
@@ -1905,7 +1955,9 @@ var DEFAULT_SETTINGS = {
   noteFolder: "",
   llm: createDefaultLLMSettings(),
   polishStyle: "formal",
-  customPrompt: ""
+  customPrompt: "",
+  markdownFormat: true,
+  recorderMode: "insert"
 };
 function normalizeSettings(saved) {
   var _a, _b, _c, _d;
@@ -1919,8 +1971,10 @@ function normalizeSettings(saved) {
     ),
     maxTokens: (_d = savedLLM.maxTokens) != null ? _d : defaults.maxTokens
   };
+  const recorderMode = saved.recorderMode === "note" ? "note" : "insert";
   return Object.assign({}, DEFAULT_SETTINGS, saved, {
-    llm
+    llm,
+    recorderMode
   });
 }
 var VoiceScribeSettingTab = class extends import_obsidian8.PluginSettingTab {
@@ -2031,7 +2085,9 @@ var VoiceScribeSettingTab = class extends import_obsidian8.PluginSettingTab {
       text: "\u7B14\u8BB0\u6A21\u5F0F\u548C\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u4F4D\u7F6E\uFF0C\u76F8\u5BF9\u4E8E vault \u6839\u76EE\u5F55\u3002\u7559\u7A7A\u8868\u793A vault \u6839\u76EE\u5F55\u3002",
       cls: "setting-item-description"
     });
-    new import_obsidian8.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u8BED\u97F3\u7B14\u8BB0 .md \u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
+    new import_obsidian8.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc(
+      "\u8BED\u97F3\u7B14\u8BB0 .md \u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84\u3002\u5F55\u97F3\u6761\u4E0A\u70B9 \u{1F4DD} / \u{1F3B5} \u53EF\u5207\u6362\u300C\u63D2\u5165\u300D\u548C\u300C\u7B14\u8BB0\u300D\u6A21\u5F0F\uFF0C\u9009\u62E9\u4F1A\u88AB\u8BB0\u4F4F"
+    ).addText(
       (text) => text.setPlaceholder("\u7559\u7A7A = vault \u6839\u76EE\u5F55").setValue(this.plugin.settings.noteFolder).onChange(async (value) => {
         this.plugin.settings.noteFolder = value.trim();
         await this.plugin.saveSettings();

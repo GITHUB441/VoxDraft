@@ -63,6 +63,14 @@ function styleInstruction(style: PolishStyle): string {
   return map[style] ?? map.formal;
 }
 
+/** 排版选项 */
+export interface PolishOptions {
+  /** 按语义用 Markdown 排版（小标题、列表、加粗）；「仅纠错」风格下无效 */
+  markdown?: boolean;
+  /** 正文第一行用一级标题概括全文（新建笔记时使用），需要同时开启 markdown */
+  title?: boolean;
+}
+
 /**
  * 生成润色的系统提示词
  *
@@ -71,8 +79,19 @@ function styleInstruction(style: PolishStyle): string {
  */
 function buildPolishSystemPrompt(
   style: PolishStyle,
-  extraInstructions?: string
+  extraInstructions?: string,
+  options: PolishOptions = {}
 ): string {
+  // 「仅纠错」只改错字，加标题和列表已经算改写，所以不排版
+  const useMarkdown = !!options.markdown && style !== "raw";
+  const markdownRules = useMarkdown
+    ? `- 用 Markdown 按语义排版：讲了几个不同主题时，给每个主题加小标题；并列的要点、条件写成无序列表，有先后顺序的步骤写成有序列表；关键术语、结论和重要数字用加粗标出
+- 排版要贴合内容：内容简短或只讲一件事时不加小标题；连贯的论述保持自然段，不要把每句话都拆成列表项
+- 小标题要概括这部分在讲什么，不要用「第一部分」这类没有信息的标题
+- 小标题从二级（##）开始；不要使用表格、引用块和代码块，除非原文描述的就是这些内容
+${options.title ? "- 第一行用一个一级标题概括整段内容（# 标题），标题后空一行再写正文\n" : ""}`
+    : "";
+
   return `你是一位文字整理编辑。用户发来的是一段语音识别转写出来的文字，请按下面的要求把它整理成通顺的文字。
 
 整理要求：${styleInstruction(style)}
@@ -82,7 +101,7 @@ function buildPolishSystemPrompt(
 - 保留说话时使用的语言，中英文混说的部分保持原样，不要翻译
 - 人名、地名、机构名、专有名词、术语、数字、日期、代码、命令、文件名、链接保持原样，不要换成别的写法
 - 原文是语音识别结果，可能存在同音字错误、重复和缺失的标点；结合上下文修正明显的识别错误并补全标点
-${style === "raw" ? "" : "- 内容较长时按语义分成若干段\n"}- 只输出整理后的文字：不要开场白、解释、总结、备注，也不要给全文加引号或代码块${
+${style === "raw" ? "" : "- 内容较长时按语义分成若干段\n"}${markdownRules}- 只输出整理后的文字：不要开场白、解释、总结、备注，也不要给全文加引号或代码块${
     extraInstructions ? `\n\n额外要求：${extraInstructions}` : ""
   }`;
 }
@@ -216,12 +235,14 @@ function describeEmptyReply(reply: ChatReply): string {
  * @param text 原始文本
  * @param style 润色风格
  * @param extraInstructions 额外的自定义指令（可选）
+ * @param options 排版选项：是否用 Markdown 排版、是否生成标题
  */
 export async function polishText(
   settings: LLMProviderConfig,
   text: string,
   style: PolishStyle = "formal",
-  extraInstructions?: string
+  extraInstructions?: string,
+  options: PolishOptions = {}
 ): Promise<PolishResult> {
   if (!isLLMConfigReady(settings)) {
     throw new Error(getLLMConfigHint(settings));
@@ -233,7 +254,7 @@ export async function polishText(
     [
       {
         role: "system",
-        content: buildPolishSystemPrompt(style, extraInstructions),
+        content: buildPolishSystemPrompt(style, extraInstructions, options),
       },
       { role: "user", content: text },
     ],

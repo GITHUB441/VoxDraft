@@ -1,7 +1,7 @@
 {
   "id": "voice-scribe",
   "name": "Voice Scribe",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "1.5.0",
   "description": "Record your voice, transcribe it, polish the text with the AI model of your choice, and insert it at your cursor or into a new note.",
   "author": "GITHUB441",

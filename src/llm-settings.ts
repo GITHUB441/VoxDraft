@@ -200,13 +200,25 @@ export class LLMSettingsSection {
       });
 
     new Setting(containerEl)
-      .setName("自定义润色指令")
+      .setName("按语义排版")
       .setDesc(
-        "额外的润色要求，会追加到系统 prompt 末尾。例如：请使用 Markdown 格式输出"
+        "润色后按内容加上小标题、列表和加粗，写进笔记时就是排好版的 Markdown。「仅纠错」风格保持原样，不排版"
       )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.markdownFormat)
+          .onChange(async (value) => {
+            this.plugin.settings.markdownFormat = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("自定义润色指令")
+      .setDesc("额外的润色要求，会追加到系统 prompt 末尾。例如：每个小标题下不超过三段")
       .addTextArea((text) =>
         text
-          .setPlaceholder("例如：使用列表形式输出要点...")
+          .setPlaceholder("例如：步骤统一用有序列表输出...")
           .setValue(this.plugin.settings.customPrompt)
           .onChange(async (value) => {
             this.plugin.settings.customPrompt = value;

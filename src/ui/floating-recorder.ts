@@ -18,6 +18,7 @@ import {
   POLISH_STYLE_OPTIONS,
 } from "../services/ai-service";
 import { isLLMConfigReady, getLLMConfigHint } from "../services/llm-provider";
+import { RecorderMode } from "../settings";
 import {
   dateFolder,
   ensureFolder,
@@ -28,7 +29,6 @@ import {
 } from "../utils/voice-notes";
 
 type RecorderState = "idle" | "recording" | "stt" | "polishing" | "done";
-type RecorderMode = "insert" | "note";
 
 /**
  * 可拖动的浮动录音条 — 类似 Windows 语音输入小浮窗
@@ -48,8 +48,11 @@ export class FloatingRecorder {
   /** 用户录音前光标所在的元素（录音按钮不抢焦点） */
   private savedTarget: HTMLElement | null = null;
 
-  /** 当前模式 */
-  private mode: RecorderMode = "insert";
+  /** 当前模式（从设置里恢复上次的选择） */
+  private mode: RecorderMode;
+
+  /** 这次录音的文字是否会写进 Markdown 环境（笔记或 Obsidian 编辑器），决定润色时要不要排版 */
+  private polishMarkdown = false;
 
   // DOM
   private panelEl!: HTMLElement;
@@ -68,6 +71,8 @@ export class FloatingRecorder {
   /** 插入原文时记录的位置（给后台润色替换用） */
   private insertedStart: { line: number; ch: number } | null = null;
   private insertedEnd: { line: number; ch: number } | null = null;
+  /** 实际插入的完整文字（可能比识别原文多出前后的换行） */
+  private insertedRaw = "";
 
   // 拖动
   private isDragging = false;
@@ -91,12 +96,14 @@ export class FloatingRecorder {
     this.plugin = plugin;
     this.recorder = new AudioRecorder();
     this.sttProvider = createSTTProvider(plugin.settings);
+    this.mode = plugin.settings.recorderMode === "note" ? "note" : "insert";
 
     // 提前绑定事件处理器，确保 add/removeEventListener 用同一引用
     this.boundDragMove = (e) => this.onDragMove(e);
     this.boundDragEnd = () => this.onDragEnd();
 
     this.createPanel();
+    this.updateModeButton();
 
     // 全局监听焦点变化：用户点到哪，就记住哪
     document.addEventListener("focusin", this.boundFocusIn);
@@ -368,10 +375,15 @@ export class FloatingRecorder {
     }
   }
 
-  /** 立刻插入原文（不等待润色） */
+  /** 插入原文（不等待润色）；同时记下这次的文字会不会进入 Markdown 环境 */
   private async insertRawText() {
     const text = this.rawText || this.polishedText;
     if (!text) return;
+
+    this.polishMarkdown = this.writesIntoMarkdown();
+    // 上一次插入的位置记录作废，只有本次写进 Markdown 编辑器时才会重新记录
+    this.insertedStart = this.insertedEnd = null;
+    this.insertedRaw = "";
 
     if (this.mode === "note") {
       await this.createNoteWithAudio(text);
@@ -380,11 +392,34 @@ export class FloatingRecorder {
     }
   }
 
+  /**
+   * 这次录音的文字是否会写进能渲染 Markdown 的地方
+   *
+   * 笔记和 Obsidian 编辑器可以排版；普通输入框（搜索框、文件名等）只显示纯文本，
+   * 写进去的 # 和 ** 会原样露出来，所以不排版。
+   */
+  private writesIntoMarkdown(): boolean {
+    if (!this.plugin.settings.markdownFormat) return false;
+    if (this.mode === "note") return true;
+    const target = this.savedTarget;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) {
+      return false;
+    }
+    return true;
+  }
+
   /** 后台润色：成功就把原文替换成润色结果，失败则保留原文 */
   private async backgroundPolish() {
     const rawText = this.rawText;
     // 先记下这次录音对应的笔记，用户在润色期间再次打开录音条也不会弄丢
     const noteFile = this.createdNote;
+    // 润色期间若再次录音，这些记录会被新一轮覆盖，所以先把本轮的记下来
+    const markdown = this.polishMarkdown;
+    const needTitle = !!noteFile;
+    const insertion =
+      this.insertedStart && this.insertedEnd
+        ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText }
+        : null;
     this.state = "polishing";
     new Notice("⏳ 润色中...");
 
@@ -393,7 +428,8 @@ export class FloatingRecorder {
         this.plugin.settings,
         rawText,
         this.plugin.settings.polishStyle as PolishStyle,
-        this.plugin.settings.customPrompt || undefined
+        this.plugin.settings.customPrompt || undefined,
+        { markdown, title: needTitle }
       );
 
       if (!result.polished || result.polished === rawText) {
@@ -419,11 +455,16 @@ export class FloatingRecorder {
         const editor = view.editor;
 
         // 1️⃣ 按记录的位置替换（用户没动过原文 → 最精确）
-        if (this.insertedStart && this.insertedEnd) {
-          editor.setSelection(this.insertedStart, this.insertedEnd);
-          if (editor.getSelection() === rawText) {
-            editor.replaceSelection(result.polished);
-            this.insertedStart = this.insertedEnd = null;
+        if (insertion) {
+          const at = insertion.text.lastIndexOf(rawText);
+          editor.setSelection(insertion.start, insertion.end);
+          if (at !== -1 && editor.getSelection() === insertion.text) {
+            // 插入的文字前后可能带着用于分段的换行，换行保留，只换掉其中的正文
+            editor.replaceSelection(
+              insertion.text.slice(0, at) +
+                result.polished +
+                insertion.text.slice(at + rawText.length)
+            );
             new Notice("✅ 润色已完成");
             return;
           }
@@ -547,10 +588,16 @@ export class FloatingRecorder {
       const editor = view.editor;
       // 记下插入前位置
       const cursor = editor.getCursor();
-      editor.replaceSelection(text);
+      // 光标不在行首时先空一行，让语音内容成为独立的段落，而不是接在上一行末尾
+      const prefix = cursor.ch > 0 ? "\n\n" : "";
+      // 同一行上光标后面还有文字时换行，避免语音内容和后面的内容粘在一起
+      const suffix = editor.getLine(cursor.line).length > cursor.ch ? "\n" : "";
+      const inserted = prefix + text + suffix;
+      editor.replaceSelection(inserted);
       // 记下插入后位置（给后台润色替换用）
       this.insertedStart = { ...cursor };
       this.insertedEnd = { ...editor.getCursor() };
+      this.insertedRaw = inserted;
       this.close();
       return;
     }
@@ -599,13 +646,13 @@ export class FloatingRecorder {
         await ensureFolder(vault, audioDir);
         const buffer = await this.lastAudioBlob.arrayBuffer();
         await vault.createBinary(audioPath, buffer);
-        audioEmbed = `\n![[${audioPath}]]\n`;
+        audioEmbed = `\n![[${audioPath}]]`;
       }
 
-      // 4) 创建笔记
+      // 4) 创建笔记：开头是标签和录音，其后是正文；润色完成后正文第一行会是概括内容的标题
       const notePath = `${noteDir}/${baseName}.md`;
       await ensureFolder(vault, noteDir);
-      const noteContent = `${baseName}\n\n#voice/${fileDate}\n${audioEmbed}\n\n${text}\n`;
+      const noteContent = `#voice/${fileDate}${audioEmbed}\n\n${text}\n`;
       const noteFile = await vault.create(notePath, noteContent);
       this.createdNote = noteFile;
 
@@ -631,19 +678,35 @@ export class FloatingRecorder {
     return "webm"; // 默认
   }
 
-  /** 切换模式 */
+  /** 切换模式，并记住选择 */
   private toggleMode() {
-    if (this.mode === "insert") {
-      this.mode = "note";
-      this.modeBtn.textContent = "🎵";
-      this.modeBtn.title = "笔记模式：新建笔记 + 录音音频";
-      this.statusEl.textContent = "笔记+音频模式";
-    } else {
-      this.mode = "insert";
-      this.modeBtn.textContent = "📝";
-      this.modeBtn.title = "插入模式：文字插入光标位置";
-      this.statusEl.textContent = "点击录音";
+    this.setMode(this.mode === "insert" ? "note" : "insert");
+    void this.plugin.saveSettings();
+  }
+
+  private setMode(mode: RecorderMode) {
+    this.mode = mode;
+    this.plugin.settings.recorderMode = mode;
+    this.updateModeButton();
+    // 空闲时顺带更新状态文字；录音过程中状态文字由录音流程负责
+    if (this.state === "idle") {
+      this.statusEl.textContent = this.idleStatusText();
     }
+  }
+
+  /** 让模式按钮显示当前模式 */
+  private updateModeButton() {
+    if (this.mode === "note") {
+      this.modeBtn.textContent = "🎵";
+      this.modeBtn.title = "笔记模式：新建 .md 笔记并保存录音（点击切换为插入模式）";
+    } else {
+      this.modeBtn.textContent = "📝";
+      this.modeBtn.title = "插入模式：文字放到光标位置（点击切换为笔记模式）";
+    }
+  }
+
+  private idleStatusText(): string {
+    return this.mode === "note" ? "笔记模式：新建 .md 笔记" : "点击录音";
   }
 
   // ── 配置检查 ────────────────────────────────
@@ -791,12 +854,6 @@ export class FloatingRecorder {
     this.cleanupDurationTimer();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.plugin.setStatusBar("🎙 待命", false);
-
-    // 根据当前模式显示状态
-    if (this.mode === "note") {
-      this.statusEl.textContent = "笔记+音频模式";
-    } else {
-      this.statusEl.textContent = "点击录音";
-    }
+    this.statusEl.textContent = this.idleStatusText();
   }
 }

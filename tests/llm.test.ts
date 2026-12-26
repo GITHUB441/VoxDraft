@@ -228,6 +228,54 @@ test("请求携带 temperature", async () => {
   assert.equal(JSON.parse(stub.calls[0].body ?? "{}").temperature, 0.5);
 });
 
+// ── 按语义排版 ──
+
+async function promptOf(options: { markdown?: boolean; title?: boolean }, style = "formal") {
+  stub.calls = [];
+  stub.handler = okReply("结果");
+  await polishText(settingsWith("deepseek"), "原文", style, undefined, options);
+  return JSON.parse(stub.calls[0].body ?? "{}").messages[0].content as string;
+}
+
+test("按语义排版默认开启，用户关闭后保持关闭", () => {
+  assert.equal(normalizeSettings({}).markdownFormat, true);
+  assert.equal(normalizeSettings({ markdownFormat: false }).markdownFormat, false);
+});
+
+test("未指定排版选项时只要求分段，不要求 Markdown", async () => {
+  const prompt = await promptOf({});
+  assert.match(prompt, /分成若干段/);
+  assert.doesNotMatch(prompt, /Markdown/);
+});
+
+test("开启排版时提示词要求小标题、列表和加粗，但不要一级标题", async () => {
+  const prompt = await promptOf({ markdown: true });
+  assert.match(prompt, /Markdown 按语义排版/);
+  assert.match(prompt, /无序列表/);
+  assert.match(prompt, /有序列表/);
+  assert.match(prompt, /加粗/);
+  assert.match(prompt, /从二级（##）开始/);
+  assert.doesNotMatch(prompt, /一级标题/);
+});
+
+test("新建笔记时额外要求第一行给出一级标题", async () => {
+  const prompt = await promptOf({ markdown: true, title: true });
+  assert.match(prompt, /一级标题/);
+});
+
+test("「仅纠错」风格即使开启排版也不加标题和列表", async () => {
+  const prompt = await promptOf({ markdown: true, title: true }, "raw");
+  assert.doesNotMatch(prompt, /Markdown/);
+  assert.doesNotMatch(prompt, /一级标题/);
+  assert.match(prompt, /不要改写/);
+});
+
+test("录音条模式会被记住，非法值按插入模式处理", () => {
+  assert.equal(normalizeSettings({ recorderMode: "note" }).recorderMode, "note");
+  assert.equal(normalizeSettings({ recorderMode: "insert" }).recorderMode, "insert");
+  assert.equal(normalizeSettings({ recorderMode: "other" }).recorderMode, "insert");
+});
+
 test("清理输出中的思考过程、代码块和整体包裹的引号", () => {
   assert.equal(cleanPolishedText("<think>推理内容</think>\n正文"), "正文");
   assert.equal(cleanPolishedText("```markdown\n正文\n```"), "正文");

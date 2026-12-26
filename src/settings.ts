@@ -40,7 +40,16 @@ export interface VoiceScribeSettings {
   polishStyle: "formal" | "concise" | "casual" | "raw";
   /** 自定义润色指令（追加到系统 prompt 末尾） */
   customPrompt: string;
+  /** 润色结果按语义排版成 Markdown（小标题、列表、加粗） */
+  markdownFormat: boolean;
+
+  // ── 录音条 ──
+  /** 录音条上次使用的模式；重开 Obsidian 后保持 */
+  recorderMode: RecorderMode;
 }
+
+/** 录音条模式：插入到光标位置，或新建笔记 */
+export type RecorderMode = "insert" | "note";
 
 export const DEFAULT_SETTINGS: VoiceScribeSettings = {
   sttProvider: "volcengine",
@@ -55,6 +64,8 @@ export const DEFAULT_SETTINGS: VoiceScribeSettings = {
   llm: createDefaultLLMSettings(),
   polishStyle: "formal",
   customPrompt: "",
+  markdownFormat: true,
+  recorderMode: "insert",
 };
 
 /**
@@ -77,8 +88,12 @@ export function normalizeSettings(
     maxTokens: savedLLM.maxTokens ?? defaults.maxTokens,
   };
 
+  // 旧设置或异常数据里的模式不是「笔记」时，一律按插入模式处理
+  const recorderMode: RecorderMode = saved.recorderMode === "note" ? "note" : "insert";
+
   return Object.assign({}, DEFAULT_SETTINGS, saved, {
     llm,
+    recorderMode,
   }) as VoiceScribeSettings;
 }
 
@@ -280,7 +295,9 @@ export class VoiceScribeSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("笔记存放文件夹")
-      .setDesc("语音笔记 .md 文件的存放路径")
+      .setDesc(
+        "语音笔记 .md 文件的存放路径。录音条上点 📝 / 🎵 可切换「插入」和「笔记」模式，选择会被记住"
+      )
       .addText((text) =>
         text
           .setPlaceholder("留空 = vault 根目录")

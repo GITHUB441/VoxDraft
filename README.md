@@ -22,8 +22,9 @@ Record your voice, let an AI model polish the transcription, and insert it at yo
 - 🤖 **多语音识别服务商** — 支持硅基流动 / 千问（通义 DashScope）/ 火山引擎
 - ✨ **多家厂商和模型的 AI 润色** — DeepSeek、通义千问、硅基流动、豆包、Kimi、智谱 GLM、OpenAI、Gemini、本地 Ollama，以及任意 OpenAI 兼容接口
 - ✂️ **四种润色风格** — 正式 / 简洁 / 口语化 / 仅纠错，可在录音条上直接切换
+- 🧩 **按语义排版** — 润色结果自动带上小标题、列表和加粗，写进笔记即是排好版的 Markdown
 - 📝 **插入模式** — 光标在哪个输入框，文字就插哪，不限于 Obsidian 编辑器
-- 🎵 **笔记模式** — 自动创建按日期归档的笔记，并附带可播放的录音
+- 🎵 **笔记模式** — 自动创建按日期归档的 `.md` 笔记，并附带可播放的录音；所选模式会被记住
 - 📱 **移动端支持** — iOS 与 Android
 
 ## Usage
@@ -33,6 +34,8 @@ Record your voice, let an AI model polish the transcription, and insert it at yo
 3. Click 🎤 to start recording and ⏹ to stop.
 
 The recognized text is written first, then the polished version replaces it in the background. If the original text can no longer be found (for example you edited it in the meantime), the polished text is copied to the clipboard instead.
+
+Polished text is laid out as Markdown according to its meaning: sub-headings for distinct topics, lists for parallel points or steps, bold for key terms. In note mode the first line is a heading that sums up the content.
 
 | Button | Purpose |
 |--------|---------|
@@ -47,6 +50,13 @@ The recognized text is written first, then the polished version replaces it in t
 3. 点击 🎤 开始录音，点击 ⏹ 结束。
 
 识别出的原文会先写入，随后在后台被替换为润色结果。如果原文已经找不到（比如中途被手动改过），润色结果会改为复制到剪贴板。
+
+两种模式的区别：
+
+- **插入模式（📝）**：文字写到光标位置，不会新建文件。要把一段话录进已有的笔记时用这个。
+- **笔记模式（🎵）**：每次录音新建一篇 `.md` 笔记并保存录音，存放在「笔记存放文件夹」下。想单独成篇时点录音条上的按钮切到这个模式，选择会被记住。
+
+润色结果会按语义排成 Markdown：讲了几个主题就分几个小标题，并列的要点和步骤写成列表，关键术语和结论加粗。笔记模式下正文第一行是概括整段内容的标题。「仅纠错」风格只改错字，不排版。
 
 ## Installation
 
@@ -95,6 +105,7 @@ See [配置](#配置) below for the list of speech-to-text and polishing provide
 - **接口地址**：每家厂商有预设地址，自建或海外节点可自行修改
 - **输出长度上限**：单次润色返回的最大 token 数，长录音被截断时调大
 - **润色风格**：正式 / 简洁 / 口语化 / 仅纠错，可在录音条或设置中切换
+- **按语义排版**：默认开启。关闭后只分段落，不加标题、列表和加粗
 - **自定义润色指令**：追加到提示词末尾的额外要求
 
 提示词会告知模型输入是语音识别结果，因此模型会修正明显的同音字错误、补全标点，同时保留原有语言、人名、数字和代码。支持推理模型：输出中的思考过程会被自动去掉；如果模型把输出额度全部用在思考上，会给出明确提示。
