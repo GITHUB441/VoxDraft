@@ -22,10 +22,10 @@ __export(main_exports, {
   default: () => VoxDraftPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian9 = require("obsidian");
+var import_obsidian10 = require("obsidian");
 
 // src/ui/floating-recorder.ts
-var import_obsidian6 = require("obsidian");
+var import_obsidian7 = require("obsidian");
 
 // src/services/audio-recorder.ts
 var AudioRecorder = class {
@@ -827,6 +827,153 @@ function suggestModels(settings) {
   return models.filter((m, i) => m && models.indexOf(m) === i);
 }
 
+// src/utils/note-structure.ts
+function normalizeHeadingText(text) {
+  return text.replace(/[*_`~]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim().toLowerCase();
+}
+function parseHeadings(lines, limit = 400) {
+  const headings = [];
+  let fence = null;
+  for (let i = 0; i < lines.length && headings.length < limit; i++) {
+    const trimmed = lines[i].trimStart();
+    const mark = trimmed.match(/^(`{3,}|~{3,})/);
+    if (mark) {
+      const char = mark[1][0];
+      if (fence === null)
+        fence = char;
+      else if (fence === char)
+        fence = null;
+      continue;
+    }
+    if (fence !== null)
+      continue;
+    if (trimmed.startsWith(">"))
+      continue;
+    const match = trimmed.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if (match) {
+      headings.push({ line: i, level: match[1].length, text: match[2] });
+    }
+  }
+  return headings;
+}
+function headingPathAt(headings, line) {
+  let index = -1;
+  for (let i = 0; i < headings.length; i++) {
+    if (headings[i].line < line)
+      index = i;
+    else
+      break;
+  }
+  if (index === -1)
+    return [];
+  const path = [headings[index]];
+  let level = headings[index].level;
+  for (let i = index - 1; i >= 0 && level > 1; i--) {
+    if (headings[i].level < level) {
+      path.unshift(headings[i]);
+      level = headings[i].level;
+    }
+  }
+  return path;
+}
+function formatOutline(headings, limit = 80) {
+  if (headings.length === 0)
+    return "\uFF08\u8FD9\u7BC7\u7B14\u8BB0\u8FD8\u6CA1\u6709\u4EFB\u4F55\u6807\u9898\uFF09";
+  const shown = headings.slice(0, limit);
+  const rows = shown.map((h) => `${"  ".repeat(h.level - 1)}- ${"#".repeat(h.level)} ${h.text}`);
+  if (headings.length > limit)
+    rows.push("\uFF08\u540E\u9762\u7684\u6807\u9898\u5DF2\u7701\u7565\uFF09");
+  return rows.join("\n");
+}
+function textBeforeCursor(text, limit = 500) {
+  const trimmed = text.trimEnd();
+  if (!trimmed)
+    return "";
+  return trimmed.length > limit ? "\u2026\u2026" + trimmed.slice(-limit) : trimmed;
+}
+function describeNoteContext(lines, cursorLine, textBefore) {
+  const headings = parseHeadings(lines);
+  const path = headingPathAt(headings, cursorLine);
+  const rows = [
+    `\u5DF2\u6709\u7684\u6807\u9898\u7ED3\u6784\uFF08\u7F29\u8FDB\u8868\u793A\u5C42\u7EA7\uFF09\uFF1A
+${formatOutline(headings)}`
+  ];
+  if (path.length > 0) {
+    const current = path[path.length - 1];
+    rows.push(
+      `\u5149\u6807\u5F53\u524D\u4F4D\u4E8E\u300C${pathLabel(path.map((h) => h.text))}\u300D\u8FD9\u4E00\u8282\u4E4B\u5185\uFF0C\u8FD9\u4E00\u8282\u7684\u6807\u9898\u662F ${current.level} \u7EA7`
+    );
+  } else {
+    rows.push("\u5149\u6807\u5F53\u524D\u4E0D\u5728\u4EFB\u4F55\u6807\u9898\u4E4B\u4E0B");
+  }
+  const before = textBeforeCursor(textBefore);
+  if (before)
+    rows.push(`\u5149\u6807\u524D\u9762\u7684\u5185\u5BB9\uFF08\u53EF\u80FD\u4E0D\u5B8C\u6574\uFF09\uFF1A
+${before}`);
+  return rows.join("\n\n");
+}
+function pathLabel(path) {
+  return path.join(" > ");
+}
+function findSection(headings, path) {
+  const wanted = path.map(normalizeHeadingText).filter(Boolean);
+  if (wanted.length === 0)
+    return null;
+  const last = wanted[wanted.length - 1];
+  const ancestors = wanted.slice(0, -1);
+  for (let i = 0; i < headings.length; i++) {
+    if (normalizeHeadingText(headings[i].text) !== last)
+      continue;
+    const actual = headingPathAt(headings, headings[i].line + 1).slice(0, -1).map((h) => normalizeHeadingText(h.text));
+    const expected = actual.slice(Math.max(0, actual.length - ancestors.length));
+    if (ancestors.length === 0 || expected.join("\n") === ancestors.join("\n")) {
+      return headings[i];
+    }
+  }
+  return null;
+}
+function sectionEnd(headings, heading) {
+  for (const h of headings) {
+    if (h.line > heading.line && h.level <= heading.level)
+      return h.line;
+  }
+  return Number.MAX_SAFE_INTEGER;
+}
+function isInsideSection(headings, heading, line) {
+  return line > heading.line && line < sectionEnd(headings, heading);
+}
+function sectionInsertionSpot(lines, headings, heading) {
+  let end = lines.length;
+  for (const h of headings) {
+    if (h.line > heading.line && h.level <= heading.level) {
+      end = h.line;
+      break;
+    }
+  }
+  let last = heading.line;
+  for (let i = end - 1; i > heading.line; i--) {
+    if (lines[i].trim() !== "") {
+      last = i;
+      break;
+    }
+  }
+  const line = last + 1;
+  const blankAfter = line >= lines.length || lines[line].trim() === "";
+  return { line, hasContent: last > heading.line, blankAfter };
+}
+function sectionInsertText(polished, spot) {
+  return (spot.hasContent ? "\n" : "") + polished + (spot.blankAfter ? "\n" : "\n\n");
+}
+var PLACEMENT_MARK = /^<!--[ \t]*under:[ \t]*(.*?)[ \t]*-->[ \t]*(?:\r?\n)?/i;
+function extractPlacement(text) {
+  const match = text.match(PLACEMENT_MARK);
+  if (!match)
+    return { text, under: null };
+  const body = text.slice(match[0].length).replace(/^[ \t]*\r?\n/, "");
+  const under = match[1].split(/\s*>\s*/).map((part) => part.trim()).filter(Boolean);
+  return { text: body, under: under.length > 0 ? under : null };
+}
+
 // src/services/ai-service.ts
 var POLISH_STYLE_OPTIONS = [
   { value: "formal", label: "\u6B63\u5F0F" },
@@ -851,12 +998,27 @@ function styleInstruction(style) {
 }
 function buildPolishSystemPrompt(style, extraInstructions, options = {}) {
   const useMarkdown = !!options.markdown && style !== "raw";
-  const markdownRules = useMarkdown ? `- \u7528 Markdown \u6309\u8BED\u4E49\u6392\u7248\uFF1A\u8BB2\u4E86\u51E0\u4E2A\u4E0D\u540C\u4E3B\u9898\u65F6\uFF0C\u7ED9\u6BCF\u4E2A\u4E3B\u9898\u52A0\u5C0F\u6807\u9898\uFF1B\u5E76\u5217\u7684\u8981\u70B9\u3001\u6761\u4EF6\u5199\u6210\u65E0\u5E8F\u5217\u8868\uFF0C\u6709\u5148\u540E\u987A\u5E8F\u7684\u6B65\u9AA4\u5199\u6210\u6709\u5E8F\u5217\u8868\uFF1B\u5173\u952E\u672F\u8BED\u3001\u7ED3\u8BBA\u548C\u91CD\u8981\u6570\u5B57\u7528\u52A0\u7C97\u6807\u51FA
+  const useContext = useMarkdown && !!options.context;
+  const isSelection = options.source === "selection";
+  const boldRule = isSelection ? "\u7528\u52A0\u7C97\u6807\u51FA\u91CD\u70B9\u8BCD\uFF1A\u5173\u952E\u672F\u8BED\u3001\u6838\u5FC3\u7ED3\u8BBA\u548C\u91CD\u8981\u6570\u5B57\u90FD\u8981\u52A0\u7C97\uFF0C\u6BCF\u6BB5\u6311\u6700\u5173\u952E\u7684\u51E0\u5904\uFF0C\u4E0D\u8981\u6574\u53E5\u52A0\u7C97" : "\u5173\u952E\u672F\u8BED\u3001\u7ED3\u8BBA\u548C\u91CD\u8981\u6570\u5B57\u7528\u52A0\u7C97\u6807\u51FA";
+  const markdownRules = useMarkdown ? `- \u7528 Markdown \u6309\u8BED\u4E49\u6392\u7248\uFF1A\u8BB2\u4E86\u51E0\u4E2A\u4E0D\u540C\u4E3B\u9898\u65F6\uFF0C\u7ED9\u6BCF\u4E2A\u4E3B\u9898\u52A0\u5C0F\u6807\u9898\uFF1B\u5E76\u5217\u7684\u8981\u70B9\u3001\u6761\u4EF6\u5199\u6210\u65E0\u5E8F\u5217\u8868\uFF0C\u6709\u5148\u540E\u987A\u5E8F\u7684\u6B65\u9AA4\u5199\u6210\u6709\u5E8F\u5217\u8868\uFF1B${boldRule}
 - \u6392\u7248\u8981\u8D34\u5408\u5185\u5BB9\uFF1A\u5185\u5BB9\u7B80\u77ED\u6216\u53EA\u8BB2\u4E00\u4EF6\u4E8B\u65F6\u4E0D\u52A0\u5C0F\u6807\u9898\uFF1B\u8FDE\u8D2F\u7684\u8BBA\u8FF0\u4FDD\u6301\u81EA\u7136\u6BB5\uFF0C\u4E0D\u8981\u628A\u6BCF\u53E5\u8BDD\u90FD\u62C6\u6210\u5217\u8868\u9879
 - \u5C0F\u6807\u9898\u8981\u6982\u62EC\u8FD9\u90E8\u5206\u5728\u8BB2\u4EC0\u4E48\uFF0C\u4E0D\u8981\u7528\u300C\u7B2C\u4E00\u90E8\u5206\u300D\u8FD9\u7C7B\u6CA1\u6709\u4FE1\u606F\u7684\u6807\u9898
-- \u5C0F\u6807\u9898\u4ECE\u4E8C\u7EA7\uFF08##\uFF09\u5F00\u59CB\uFF1B\u4E0D\u8981\u4F7F\u7528\u8868\u683C\u3001\u5F15\u7528\u5757\u548C\u4EE3\u7801\u5757\uFF0C\u9664\u975E\u539F\u6587\u63CF\u8FF0\u7684\u5C31\u662F\u8FD9\u4E9B\u5185\u5BB9
+- ${useContext ? "\u5C0F\u6807\u9898\u7684\u5C42\u7EA7\u6309\u4E0B\u9762\u300C\u5F53\u524D\u7B14\u8BB0\u300D\u4E2D\u7684\u8BF4\u660E\u786E\u5B9A\uFF0C\u6700\u6DF1\u5230\u516D\u7EA7" : "\u5C0F\u6807\u9898\u4ECE\u4E8C\u7EA7\uFF08##\uFF09\u5F00\u59CB"}\uFF1B\u4E0D\u8981\u4F7F\u7528\u8868\u683C\u3001\u5F15\u7528\u5757\u548C\u4EE3\u7801\u5757\uFF0C\u9664\u975E\u539F\u6587\u63CF\u8FF0\u7684\u5C31\u662F\u8FD9\u4E9B\u5185\u5BB9
 ${options.title ? "- \u7B2C\u4E00\u884C\u7528\u4E00\u4E2A\u4E00\u7EA7\u6807\u9898\u6982\u62EC\u6574\u6BB5\u5185\u5BB9\uFF08# \u6807\u9898\uFF09\uFF0C\u6807\u9898\u540E\u7A7A\u4E00\u884C\u518D\u5199\u6B63\u6587\n" : ""}` : "";
-  return `\u4F60\u662F\u4E00\u4F4D\u6587\u5B57\u6574\u7406\u7F16\u8F91\u3002\u7528\u6237\u53D1\u6765\u7684\u662F\u4E00\u6BB5\u8BED\u97F3\u8BC6\u522B\u8F6C\u5199\u51FA\u6765\u7684\u6587\u5B57\uFF0C\u8BF7\u6309\u4E0B\u9762\u7684\u8981\u6C42\u628A\u5B83\u6574\u7406\u6210\u901A\u987A\u7684\u6587\u5B57\u3002
+  const contextRules = useContext ? `
+\u5F53\u524D\u7B14\u8BB0\uFF1A
+${options.context}
+
+\u7ED3\u5408\u5F53\u524D\u7B14\u8BB0\u6392\u7248\u7684\u8981\u6C42\uFF1A
+- \u5C0F\u6807\u9898\u7684\u5C42\u7EA7\u63A5\u7740\u8FD9\u6BB5\u5185\u5BB9\u6240\u5728\u4F4D\u7F6E\u7684\u5C42\u7EA7\u5F80\u4E0B\u6392\uFF1A\u6240\u5728\u4F4D\u7F6E\u7684\u6807\u9898\u662F N \u7EA7\u65F6\uFF0C\u5C0F\u6807\u9898\u4ECE N+1 \u7EA7\u5F00\u59CB\uFF1B\u5199\u4E86\u5F52\u5C5E\u6807\u8BB0\u65F6\uFF0C\u4EE5\u5F52\u5C5E\u7684\u90A3\u4E00\u8282\u4E3A\u51C6\u3002\u6240\u5728\u4F4D\u7F6E\u4E0D\u5728\u4EFB\u4F55\u6807\u9898\u4E4B\u4E0B\u65F6\uFF0C\u5C0F\u6807\u9898\u4ECE\u4E8C\u7EA7\uFF08##\uFF09\u5F00\u59CB
+- \u8FD9\u6BB5\u5185\u5BB9\u660E\u663E\u5C5E\u4E8E\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u67D0\u4E00\u8282\u65F6\uFF0C\u5728\u8F93\u51FA\u7684\u7B2C\u4E00\u884C\u5199\u4E00\u4E2A\u5F52\u5C5E\u6807\u8BB0\uFF1A<!-- under: \u6807\u9898A > \u6807\u9898B -->\u3002\u5176\u4E2D\u7684\u6807\u9898\u6309\u5C42\u7EA7\u4ECE\u5916\u5230\u5185\u9010\u5B57\u7167\u6284\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u6807\u9898\u6587\u5B57\uFF08\u4E0D\u542B #\uFF09\uFF0C\u7528\u300C > \u300D\u5206\u9694\uFF1B\u6B63\u6587\u4ECE\u7B2C\u4E8C\u884C\u5F00\u59CB
+- \u8FD9\u6BB5\u5185\u5BB9\u672C\u8EAB\u662F\u72EC\u7ACB\u7684\u4E00\u8282\uFF0C\u6216\u8005\u65E0\u6CD5\u786E\u5B9A\u5C5E\u4E8E\u54EA\u4E00\u8282\u65F6\uFF0C\u4E0D\u8981\u5199\u5F52\u5C5E\u6807\u8BB0
+- \u5F52\u5C5E\u5230\u5DF2\u6709\u7684\u4E00\u8282\u65F6\uFF0C\u4E0D\u8981\u518D\u5199\u51FA\u548C\u8BE5\u8282\u6807\u9898\u542B\u4E49\u76F8\u540C\u7684\u5C0F\u6807\u9898
+` : "";
+  const intro = isSelection ? "\u4F60\u662F\u4E00\u4F4D\u6587\u5B57\u7F16\u8F91\u3002\u7528\u6237\u53D1\u6765\u7684\u662F\u4ECE\u7B14\u8BB0\u91CC\u9009\u4E2D\u7684\u4E00\u6BB5\u6587\u5B57\uFF0C\u8BF7\u6309\u4E0B\u9762\u7684\u8981\u6C42\u6DA6\u8272\u5E76\u6392\u7248\u3002" : "\u4F60\u662F\u4E00\u4F4D\u6587\u5B57\u6574\u7406\u7F16\u8F91\u3002\u7528\u6237\u53D1\u6765\u7684\u662F\u4E00\u6BB5\u8BED\u97F3\u8BC6\u522B\u8F6C\u5199\u51FA\u6765\u7684\u6587\u5B57\uFF0C\u8BF7\u6309\u4E0B\u9762\u7684\u8981\u6C42\u628A\u5B83\u6574\u7406\u6210\u901A\u987A\u7684\u6587\u5B57\u3002";
+  const sourceRule = isSelection ? "- \u539F\u6587\u662F\u7528\u6237\u81EA\u5DF1\u5199\u4E0B\u7684\u5185\u5BB9\uFF1A\u53EA\u4FEE\u6B63\u660E\u663E\u7684\u9519\u522B\u5B57\u3001\u75C5\u53E5\u548C\u6807\u70B9\uFF0C\u4FDD\u7559\u4F5C\u8005\u7684\u7528\u8BCD\u548C\u8BED\u6C14" : "- \u539F\u6587\u662F\u8BED\u97F3\u8BC6\u522B\u7ED3\u679C\uFF0C\u53EF\u80FD\u5B58\u5728\u540C\u97F3\u5B57\u9519\u8BEF\u3001\u91CD\u590D\u548C\u7F3A\u5931\u7684\u6807\u70B9\uFF1B\u7ED3\u5408\u4E0A\u4E0B\u6587\u4FEE\u6B63\u660E\u663E\u7684\u8BC6\u522B\u9519\u8BEF\u5E76\u8865\u5168\u6807\u70B9";
+  return `${intro}
 
 \u6574\u7406\u8981\u6C42\uFF1A${styleInstruction(style)}
 
@@ -864,8 +1026,8 @@ ${options.title ? "- \u7B2C\u4E00\u884C\u7528\u4E00\u4E2A\u4E00\u7EA7\u6807\u989
 - \u4FDD\u7559\u539F\u610F\u3001\u8BF4\u8BDD\u4EBA\u7684\u89C2\u70B9\u548C\u4FE1\u606F\u7684\u5148\u540E\u987A\u5E8F\uFF1B\u4E0D\u8865\u5145\u539F\u6587\u6CA1\u6709\u7684\u5185\u5BB9\uFF0C\u4E0D\u505A\u8BC4\u4EF7
 - \u4FDD\u7559\u8BF4\u8BDD\u65F6\u4F7F\u7528\u7684\u8BED\u8A00\uFF0C\u4E2D\u82F1\u6587\u6DF7\u8BF4\u7684\u90E8\u5206\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u8981\u7FFB\u8BD1
 - \u4EBA\u540D\u3001\u5730\u540D\u3001\u673A\u6784\u540D\u3001\u4E13\u6709\u540D\u8BCD\u3001\u672F\u8BED\u3001\u6570\u5B57\u3001\u65E5\u671F\u3001\u4EE3\u7801\u3001\u547D\u4EE4\u3001\u6587\u4EF6\u540D\u3001\u94FE\u63A5\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u8981\u6362\u6210\u522B\u7684\u5199\u6CD5
-- \u539F\u6587\u662F\u8BED\u97F3\u8BC6\u522B\u7ED3\u679C\uFF0C\u53EF\u80FD\u5B58\u5728\u540C\u97F3\u5B57\u9519\u8BEF\u3001\u91CD\u590D\u548C\u7F3A\u5931\u7684\u6807\u70B9\uFF1B\u7ED3\u5408\u4E0A\u4E0B\u6587\u4FEE\u6B63\u660E\u663E\u7684\u8BC6\u522B\u9519\u8BEF\u5E76\u8865\u5168\u6807\u70B9
-${style === "raw" ? "" : "- \u5185\u5BB9\u8F83\u957F\u65F6\u6309\u8BED\u4E49\u5206\u6210\u82E5\u5E72\u6BB5\n"}${markdownRules}- \u53EA\u8F93\u51FA\u6574\u7406\u540E\u7684\u6587\u5B57\uFF1A\u4E0D\u8981\u5F00\u573A\u767D\u3001\u89E3\u91CA\u3001\u603B\u7ED3\u3001\u5907\u6CE8\uFF0C\u4E5F\u4E0D\u8981\u7ED9\u5168\u6587\u52A0\u5F15\u53F7\u6216\u4EE3\u7801\u5757${extraInstructions ? `
+${sourceRule}
+${style === "raw" ? "" : "- \u5185\u5BB9\u8F83\u957F\u65F6\u6309\u8BED\u4E49\u5206\u6210\u82E5\u5E72\u6BB5\n"}${markdownRules}- \u53EA\u8F93\u51FA\u6574\u7406\u540E\u7684\u6587\u5B57\uFF1A\u4E0D\u8981\u5F00\u573A\u767D\u3001\u89E3\u91CA\u3001\u603B\u7ED3\u3001\u5907\u6CE8\uFF0C\u4E5F\u4E0D\u8981\u7ED9\u5168\u6587\u52A0\u5F15\u53F7\u6216\u4EE3\u7801\u5757${contextRules}${extraInstructions ? `
 
 \u989D\u5916\u8981\u6C42\uFF1A${extraInstructions}` : ""}`;
 }
@@ -966,13 +1128,14 @@ async function polishText(settings, text, style = "formal", extraInstructions, o
     ],
     settings.llm.maxTokens
   );
-  const polished = cleanPolishedText(reply.content);
-  if (!polished) {
+  const placement = extractPlacement(cleanPolishedText(reply.content));
+  if (!placement.text) {
     throw new Error(describeEmptyReply(reply));
   }
   return {
     original: text,
-    polished,
+    polished: placement.text,
+    under: placement.under,
     truncated: reply.finishReason === "length"
   };
 }
@@ -1109,6 +1272,72 @@ async function ensureFolder(vault, path) {
   await vault.createFolder(path);
 }
 
+// src/utils/selection-polish.ts
+var import_obsidian6 = require("obsidian");
+async function polishSelection(plugin) {
+  const view = plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
+  if (!view) {
+    new import_obsidian6.Notice("\u8BF7\u5148\u5728\u7B14\u8BB0\u4E2D\u9009\u4E2D\u8981\u6DA6\u8272\u7684\u6587\u5B57");
+    return false;
+  }
+  const editor = view.editor;
+  const range = wholeLineRange(
+    editor.getCursor("from"),
+    editor.getCursor("to"),
+    (line) => editor.getLine(line)
+  );
+  const text = editor.getRange(range.from, range.to);
+  if (!text.trim()) {
+    new import_obsidian6.Notice("\u8BF7\u5148\u9009\u4E2D\u8981\u6DA6\u8272\u7684\u6587\u5B57");
+    return false;
+  }
+  const lines = editor.getValue().split("\n");
+  const before = lines.slice(0, range.from.line).join("\n") + (range.from.line > 0 ? "\n" : "");
+  const context = plugin.settings.noteContext ? describeNoteContext(lines, range.from.line, before) : null;
+  new import_obsidian6.Notice("\u23F3 \u6B63\u5728\u6DA6\u8272\u9009\u4E2D\u7684\u6587\u5B57...");
+  try {
+    const result = await polishText(
+      plugin.settings,
+      text,
+      plugin.settings.polishStyle,
+      plugin.settings.customPrompt || void 0,
+      { markdown: true, context: context != null ? context : void 0, source: "selection" }
+    );
+    if (editor.getRange(range.from, range.to) !== text) {
+      await copyToClipboard(result.polished);
+      new import_obsidian6.Notice("\u9009\u4E2D\u7684\u6587\u5B57\u5728\u6DA6\u8272\u671F\u95F4\u88AB\u6539\u52A8\uFF0C\u6DA6\u8272\u7ED3\u679C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F", 5e3);
+      return true;
+    }
+    editor.replaceRange(result.polished, range.from, range.to);
+    if (result.truncated) {
+      new import_obsidian6.Notice(
+        "\u26A0\uFE0F \u6DA6\u8272\u7ED3\u679C\u8FBE\u5230\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\uFF0C\u53EF\u80FD\u4E0D\u5B8C\u6574\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u8C03\u9AD8\u300C\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\u300D",
+        6e3
+      );
+    } else {
+      new import_obsidian6.Notice("\u2705 \u5DF2\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57");
+    }
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.error("\u6DA6\u8272\u9009\u4E2D\u7684\u6587\u5B57\u5931\u8D25:", reason);
+    new import_obsidian6.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\uFF1A${reason}`, 6e3);
+  }
+  return true;
+}
+function wholeLineRange(from, to, getLine) {
+  const endsInsideLine = to.ch > 0;
+  return {
+    from: { line: from.line, ch: 0 },
+    to: endsInsideLine ? { line: to.line, ch: getLine(to.line).length } : { line: to.line, ch: 0 }
+  };
+}
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+  }
+}
+
 // src/ui/floating-recorder.ts
 var _FloatingRecorder = class _FloatingRecorder {
   constructor(plugin) {
@@ -1119,6 +1348,8 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.savedTarget = null;
     /** 这次录音的文字是否会写进 Markdown 环境（笔记或 Obsidian 编辑器），决定润色时要不要排版 */
     this.polishMarkdown = false;
+    /** 插入前记下的笔记标题结构和光标位置，润色时交给模型 */
+    this.noteContext = null;
     /** 录音数据（笔记模式需要存到 vault） */
     this.lastAudioBlob = null;
     /** 笔记模式刚创建的笔记，后台润色完成后把正文替换进去 */
@@ -1180,6 +1411,14 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
     this.updateStyleButton();
     this.panelEl.appendChild(this.styleBtn);
+    const polishBtn = document.createElement("button");
+    polishBtn.className = "vd-floating-mode";
+    polishBtn.textContent = "\u2728";
+    polishBtn.title = "\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57\uFF08\u5148\u5728\u7B14\u8BB0\u91CC\u9009\u4E2D\u4E00\u6BB5\uFF09";
+    polishBtn.addEventListener("click", () => {
+      void polishSelection(this.plugin);
+    });
+    this.panelEl.appendChild(polishBtn);
     this.statusEl = document.createElement("span");
     this.statusEl.className = "vd-floating-status";
     this.statusEl.textContent = "\u70B9\u51FB\u5F55\u97F3";
@@ -1210,7 +1449,7 @@ var _FloatingRecorder = class _FloatingRecorder {
   }
   close() {
     if (this.state === "recording") {
-      new import_obsidian6.Notice("\u5DF2\u53D6\u6D88\u5F55\u97F3");
+      new import_obsidian7.Notice("\u5DF2\u53D6\u6D88\u5F55\u97F3");
     }
     this.cleanup();
     this.panelEl.removeClass("is-open");
@@ -1239,7 +1478,7 @@ var _FloatingRecorder = class _FloatingRecorder {
         if (this.mode === "insert") {
           const target = this.savedTarget;
           if (!target || !this.isValidTarget(target)) {
-            new import_obsidian6.Notice("\u8BF7\u5148\u628A\u5149\u6807\u653E\u5230\u8981\u8F93\u5165\u6587\u5B57\u7684\u4F4D\u7F6E\uFF0C\u518D\u70B9\u51FB\u5F55\u97F3");
+            new import_obsidian7.Notice("\u8BF7\u5148\u628A\u5149\u6807\u653E\u5230\u8981\u8F93\u5165\u6587\u5B57\u7684\u4F4D\u7F6E\uFF0C\u518D\u70B9\u51FB\u5F55\u97F3");
             return;
           }
         }
@@ -1261,7 +1500,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     if (target.isContentEditable) {
       return true;
     }
-    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
     if (view) {
       return true;
     }
@@ -1271,9 +1510,9 @@ var _FloatingRecorder = class _FloatingRecorder {
   async recoverRecording() {
     try {
       await this.recorder.recover();
-      new import_obsidian6.Notice("\u{1F501} \u5F55\u97F3\u5DF2\u6062\u590D");
+      new import_obsidian7.Notice("\u{1F501} \u5F55\u97F3\u5DF2\u6062\u590D");
     } catch (e) {
-      new import_obsidian6.Notice("\u26A0\uFE0F \u5F55\u97F3\u672A\u80FD\u6062\u590D\uFF0C\u8BF7\u70B9\u505C\u6B62\u91CD\u65B0\u5F55\u5236");
+      new import_obsidian7.Notice("\u26A0\uFE0F \u5F55\u97F3\u672A\u80FD\u6062\u590D\uFF0C\u8BF7\u70B9\u505C\u6B62\u91CD\u65B0\u5F55\u5236");
       this.setMicLook("interrupted");
       this.statusEl.textContent = "\u5F55\u97F3\u5DF2\u4E2D\u65AD\uFF0C\u70B9\u51FB\u505C\u6B62";
     }
@@ -1292,7 +1531,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       document.addEventListener("visibilitychange", this.onVisibilityChange);
       this.startDurationTimer();
     } catch (err) {
-      new import_obsidian6.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err}`);
+      new import_obsidian7.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err}`);
     }
   }
   async stopRecording() {
@@ -1306,12 +1545,12 @@ var _FloatingRecorder = class _FloatingRecorder {
     try {
       audioData = await this.recorder.stop();
     } catch (err) {
-      new import_obsidian6.Notice(`\u5F55\u97F3\u5931\u8D25: ${err}`);
+      new import_obsidian7.Notice(`\u5F55\u97F3\u5931\u8D25: ${err}`);
       this.resetAll();
       return;
     }
     if (audioData.durationSeconds < 0.5) {
-      new import_obsidian6.Notice("\u5F55\u97F3\u592A\u77ED\uFF0C\u8BF7\u91CD\u65B0\u5F55\u5236");
+      new import_obsidian7.Notice("\u5F55\u97F3\u592A\u77ED\uFF0C\u8BF7\u91CD\u65B0\u5F55\u5236");
       this.resetAll();
       return;
     }
@@ -1333,7 +1572,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     try {
       this.sttProvider = createSTTProvider(this.plugin.settings);
     } catch (err) {
-      new import_obsidian6.Notice(`\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u521D\u59CB\u5316\u5931\u8D25: ${err}`);
+      new import_obsidian7.Notice(`\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\u521D\u59CB\u5316\u5931\u8D25: ${err}`);
       this.resetAll();
       return;
     }
@@ -1345,7 +1584,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       );
       this.rawText = result.text;
       if (!this.rawText) {
-        new import_obsidian6.Notice("\u672A\u80FD\u8BC6\u522B\u51FA\u6587\u5B57\uFF0C\u8BF7\u91CD\u8BD5");
+        new import_obsidian7.Notice("\u672A\u80FD\u8BC6\u522B\u51FA\u6587\u5B57\uFF0C\u8BF7\u91CD\u8BD5");
         this.resetAll();
         return;
       }
@@ -1353,7 +1592,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       this.backgroundPolish();
     } catch (err) {
-      new import_obsidian6.Notice(`\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: ${err}`);
+      new import_obsidian7.Notice(`\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: ${err}`);
       this.resetAll();
     }
   }
@@ -1363,6 +1602,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     if (!text)
       return;
     this.polishMarkdown = this.writesIntoMarkdown();
+    this.captureNoteContext();
     this.insertedStart = this.insertedEnd = null;
     this.insertedRaw = "";
     if (this.mode === "note") {
@@ -1388,29 +1628,85 @@ var _FloatingRecorder = class _FloatingRecorder {
     }
     return true;
   }
+  /**
+   * 记下当前笔记的标题结构和光标位置
+   *
+   * 必须在插入之前调用，这样交给模型的笔记里还没有这段录音的文字。
+   * 只有文字要写进当前打开的笔记时才需要；写进普通输入框或新建笔记时没有可参考的结构。
+   */
+  captureNoteContext() {
+    var _a;
+    this.noteContext = null;
+    if (!this.plugin.settings.noteContext || !this.polishMarkdown || this.mode !== "insert") {
+      return;
+    }
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
+    const target = this.savedTarget;
+    if (!view || !target || target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+      return;
+    }
+    const editor = view.editor;
+    const cursor = editor.getCursor("from");
+    const lines = editor.getValue().split("\n");
+    const before = lines.slice(0, cursor.line).join("\n") + (cursor.line > 0 ? "\n" : "") + ((_a = lines[cursor.line]) != null ? _a : "").slice(0, cursor.ch);
+    this.noteContext = describeNoteContext(lines, cursor.line, before);
+  }
+  /**
+   * 把刚插入的原文挪到模型指定的章节末尾
+   *
+   * 返回归入的章节名称；以下情况不挪动、保持原位并返回 null：
+   * 笔记里找不到这一节、用户已经改过原文、光标本来就在这一节里。
+   */
+  moveIntoSection(editor, insertion, under, polished) {
+    const lines = editor.getValue().split("\n");
+    const headings = parseHeadings(lines);
+    const target = findSection(headings, under);
+    if (!target)
+      return null;
+    editor.setSelection(insertion.start, insertion.end);
+    if (editor.getSelection() !== insertion.text)
+      return null;
+    if (isInsideSection(headings, target, insertion.start.line))
+      return null;
+    editor.replaceRange("", insertion.start, insertion.end);
+    const movedLines = editor.getValue().split("\n");
+    const movedHeadings = parseHeadings(movedLines);
+    const movedTarget = findSection(movedHeadings, under);
+    if (!movedTarget) {
+      editor.replaceRange(polished, insertion.start, insertion.start);
+      return null;
+    }
+    const spot = sectionInsertionSpot(movedLines, movedHeadings, movedTarget);
+    const at = { line: spot.line, ch: 0 };
+    editor.replaceRange(sectionInsertText(polished, spot), at, at);
+    return pathLabel(
+      headingPathAt(movedHeadings, movedTarget.line + 1).map((h) => h.text)
+    );
+  }
   /** 后台润色：成功就把原文替换成润色结果，失败则保留原文 */
   async backgroundPolish() {
     const rawText = this.rawText;
     const noteFile = this.createdNote;
     const markdown = this.polishMarkdown;
     const needTitle = !!noteFile;
+    const context = this.noteContext;
     const insertion = this.insertedStart && this.insertedEnd ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText } : null;
     this.state = "polishing";
-    new import_obsidian6.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
+    new import_obsidian7.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
     try {
       const result = await polishText(
         this.plugin.settings,
         rawText,
         this.plugin.settings.polishStyle,
         this.plugin.settings.customPrompt || void 0,
-        { markdown, title: needTitle }
+        { markdown, title: needTitle, context: context != null ? context : void 0 }
       );
       if (!result.polished || result.polished === rawText) {
-        new import_obsidian6.Notice("\u6587\u5B57\u5DF2\u7ECF\u5F88\u901A\u987A\uFF0C\u4FDD\u7559\u4E86\u539F\u6587");
+        new import_obsidian7.Notice("\u6587\u5B57\u5DF2\u7ECF\u5F88\u901A\u987A\uFF0C\u4FDD\u7559\u4E86\u539F\u6587");
         return;
       }
       if (result.truncated) {
-        new import_obsidian6.Notice(
+        new import_obsidian7.Notice(
           "\u26A0\uFE0F \u6DA6\u8272\u7ED3\u679C\u8FBE\u5230\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\uFF0C\u53EF\u80FD\u4E0D\u5B8C\u6574\uFF0C\u53EF\u5728\u8BBE\u7F6E\u4E2D\u8C03\u9AD8\u300C\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650\u300D"
         );
       }
@@ -1418,9 +1714,21 @@ var _FloatingRecorder = class _FloatingRecorder {
         await this.replaceTextInNote(noteFile, rawText, result.polished);
         return;
       }
-      const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
+      const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
       if (view) {
         const editor = view.editor;
+        if (result.under && insertion) {
+          const placed = this.moveIntoSection(
+            editor,
+            insertion,
+            result.under,
+            result.polished
+          );
+          if (placed) {
+            new import_obsidian7.Notice(`\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210\uFF0C\u5DF2\u5F52\u5165\u300C${placed}\u300D`, 4e3);
+            return;
+          }
+        }
         if (insertion) {
           const at = insertion.text.lastIndexOf(rawText);
           editor.setSelection(insertion.start, insertion.end);
@@ -1428,7 +1736,7 @@ var _FloatingRecorder = class _FloatingRecorder {
             editor.replaceSelection(
               insertion.text.slice(0, at) + result.polished + insertion.text.slice(at + rawText.length)
             );
-            new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+            new import_obsidian7.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
             return;
           }
         }
@@ -1438,7 +1746,7 @@ var _FloatingRecorder = class _FloatingRecorder {
           const from = editor.offsetToPos(index);
           const to = editor.offsetToPos(index + rawText.length);
           editor.replaceRange(result.polished, from, to);
-          new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+          new import_obsidian7.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
           return;
         }
       }
@@ -1446,7 +1754,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
       console.error("\u6DA6\u8272\u5931\u8D25:", reason);
-      new import_obsidian6.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
+      new import_obsidian7.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
     }
   }
   /** 把笔记里的原文替换为润色结果；笔记里找不到原文时退回到剪贴板 */
@@ -1464,7 +1772,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       console.error("\u5199\u5165\u6DA6\u8272\u7ED3\u679C\u5931\u8D25:", err);
     }
     if (replaced) {
-      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
+      new import_obsidian7.Notice("\u2705 \u6DA6\u8272\u5DF2\u5B8C\u6210");
       return;
     }
     await this.copyPolishedToClipboard(polished);
@@ -1473,9 +1781,9 @@ var _FloatingRecorder = class _FloatingRecorder {
   async copyPolishedToClipboard(polished) {
     try {
       await navigator.clipboard.writeText(polished);
-      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F");
+      new import_obsidian7.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F");
     } catch (e) {
-      new import_obsidian6.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5982\u4E0B\n" + polished.slice(0, 100));
+      new import_obsidian7.Notice("\u2705 \u6DA6\u8272\u5B8C\u6210\uFF1A\u539F\u6587\u672A\u88AB\u6539\u52A8\uFF0C\u7ED3\u679C\u5982\u4E0B\n" + polished.slice(0, 100));
     }
   }
   // ── 插入到光标位置 ──────────────────────────
@@ -1484,7 +1792,7 @@ var _FloatingRecorder = class _FloatingRecorder {
     var _a, _b;
     const target = this.savedTarget;
     if (!target) {
-      new import_obsidian6.Notice("\u274C \u672A\u68C0\u6D4B\u5230\u5149\u6807\u4F4D\u7F6E\uFF0C\u8BF7\u5148\u70B9\u51FB\u8981\u8F93\u5165\u6587\u5B57\u7684\u5730\u65B9");
+      new import_obsidian7.Notice("\u274C \u672A\u68C0\u6D4B\u5230\u5149\u6807\u4F4D\u7F6E\uFF0C\u8BF7\u5148\u70B9\u51FB\u8981\u8F93\u5165\u6587\u5B57\u7684\u5730\u65B9");
       this.close();
       return;
     }
@@ -1524,7 +1832,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian6.MarkdownView);
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
     if (view) {
       const editor = view.editor;
       const cursor = editor.getCursor();
@@ -1538,7 +1846,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    new import_obsidian6.Notice("\u274C \u627E\u4E0D\u5230\u53EF\u63D2\u5165\u7684\u4F4D\u7F6E\uFF0C\u8BF7\u628A\u5149\u6807\u653E\u5728\u8F93\u5165\u6846\u4E2D\u518D\u8BD5");
+    new import_obsidian7.Notice("\u274C \u627E\u4E0D\u5230\u53EF\u63D2\u5165\u7684\u4F4D\u7F6E\uFF0C\u8BF7\u628A\u5149\u6807\u653E\u5728\u8F93\u5165\u6846\u4E2D\u518D\u8BD5");
     this.close();
   }
   /** 笔记模式：创建新笔记（含润色文字 + 录音音频），不会删除任何已有文件 */
@@ -1585,9 +1893,9 @@ ${text}
       this.createdNote = noteFile;
       const leaf = this.plugin.app.workspace.getLeaf(false);
       await leaf.openFile(noteFile);
-      new import_obsidian6.Notice(`\u2705 \u5DF2\u521B\u5EFA\u8BED\u97F3\u7B14\u8BB0`);
+      new import_obsidian7.Notice(`\u2705 \u5DF2\u521B\u5EFA\u8BED\u97F3\u7B14\u8BB0`);
     } catch (err) {
-      new import_obsidian6.Notice(`\u274C \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${err}`);
+      new import_obsidian7.Notice(`\u274C \u521B\u5EFA\u7B14\u8BB0\u5931\u8D25: ${err}`);
     }
     this.close();
   }
@@ -1640,7 +1948,7 @@ ${text}
     this.plugin.settings.polishStyle = next;
     await this.plugin.saveSettings();
     this.updateStyleButton();
-    new import_obsidian6.Notice(`\u6DA6\u8272\u98CE\u683C\uFF1A${this.polishStyleLabel(next)}`, 1500);
+    new import_obsidian7.Notice(`\u6DA6\u8272\u98CE\u683C\uFF1A${this.polishStyleLabel(next)}`, 1500);
   }
   polishStyleLabel(style) {
     var _a, _b;
@@ -1656,17 +1964,17 @@ ${text}
   checkConfig() {
     const s = this.plugin.settings;
     if (!s) {
-      new import_obsidian6.Notice("\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
+      new import_obsidian7.Notice("\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
       this.close();
       return false;
     }
     if (!isSTTConfigReady(s)) {
-      new import_obsidian6.Notice(getSTTConfigHint(s));
+      new import_obsidian7.Notice(getSTTConfigHint(s));
       this.close();
       return false;
     }
     if (!isLLMConfigReady(s)) {
-      new import_obsidian6.Notice(getLLMConfigHint(s));
+      new import_obsidian7.Notice(getLLMConfigHint(s));
       this.close();
       return false;
     }
@@ -1775,10 +2083,10 @@ _FloatingRecorder.POSITION_KEY = "vd-floating-pos";
 var FloatingRecorder = _FloatingRecorder;
 
 // src/settings.ts
-var import_obsidian8 = require("obsidian");
+var import_obsidian9 = require("obsidian");
 
 // src/llm-settings.ts
-var import_obsidian7 = require("obsidian");
+var import_obsidian8 = require("obsidian");
 var MODEL_LIST_ID = "vd-llm-model-suggestions";
 var LLMSettingsSection = class {
   constructor(plugin, rerender) {
@@ -1795,12 +2103,12 @@ var LLMSettingsSection = class {
     const llm = this.plugin.settings.llm;
     const preset = getLLMPreset(llm.provider);
     const saved = llm.providers[preset.id];
-    new import_obsidian7.Setting(containerEl).setName("\u270D\uFE0F \u6587\u672C\u6DA6\u8272\uFF08\u5927\u6A21\u578B\uFF09").setHeading();
+    new import_obsidian8.Setting(containerEl).setName("\u270D\uFE0F \u6587\u672C\u6DA6\u8272\uFF08\u5927\u6A21\u578B\uFF09").setHeading();
     containerEl.createEl("p", {
       text: "\u9009\u62E9\u7528\u4E8E\u6DA6\u8272\u7684\u6A21\u578B\u670D\u52A1\u5546\u3002\u6BCF\u5BB6\u5382\u5546\u7684\u914D\u7F6E\u5206\u522B\u4FDD\u5B58\uFF0C\u5207\u6362\u540E\u4E0D\u4F1A\u4E22\u5931\u3002",
       cls: "setting-item-description"
     });
-    new import_obsidian7.Setting(containerEl).setName("\u6DA6\u8272\u670D\u52A1\u5546").setDesc("\u6240\u6709\u5382\u5546\u5747\u901A\u8FC7 OpenAI \u517C\u5BB9\u63A5\u53E3\u8C03\u7528").addDropdown((dropdown) => {
+    new import_obsidian8.Setting(containerEl).setName("\u6DA6\u8272\u670D\u52A1\u5546").setDesc("\u6240\u6709\u5382\u5546\u5747\u901A\u8FC7 OpenAI \u517C\u5BB9\u63A5\u53E3\u8C03\u7528").addDropdown((dropdown) => {
       for (const p of LLM_PRESETS) {
         dropdown.addOption(p.id, p.label);
       }
@@ -1816,7 +2124,7 @@ var LLMSettingsSection = class {
       cls: "setting-item-description"
     });
     if (preset.requiresKey) {
-      new import_obsidian7.Setting(containerEl).setName("API Key").setDesc(`${preset.label}\u7684 API Key`).addText((text) => {
+      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc(`${preset.label}\u7684 API Key`).addText((text) => {
         text.setPlaceholder("sk-...").setValue(saved.apiKey).onChange(async (value) => {
           saved.apiKey = value.trim();
           await this.plugin.saveSettings();
@@ -1824,7 +2132,7 @@ var LLMSettingsSection = class {
         text.inputEl.type = "password";
       });
     }
-    new import_obsidian7.Setting(containerEl).setName("\u63A5\u53E3\u5730\u5740").setDesc(
+    new import_obsidian8.Setting(containerEl).setName("\u63A5\u53E3\u5730\u5740").setDesc(
       preset.baseUrl ? "\u7559\u7A7A\u4F7F\u7528\u9ED8\u8BA4\u5730\u5740" : "OpenAI \u517C\u5BB9\u63A5\u53E3\u7684\u6839\u5730\u5740\uFF0C\u4E0D\u542B /chat/completions"
     ).addText(
       (text) => text.setPlaceholder(preset.baseUrl || "https://example.com/v1").setValue(saved.baseUrl).onChange(async (value) => {
@@ -1840,7 +2148,7 @@ var LLMSettingsSection = class {
     )) {
       datalist.createEl("option", { attr: { value: model } });
     }
-    const modelSetting = new import_obsidian7.Setting(containerEl).setName("\u6A21\u578B").setDesc("\u53EF\u76F4\u63A5\u586B\u5199\u6A21\u578B\u540D\uFF0C\u6216\u70B9\u51FB\u53F3\u4FA7\u6309\u94AE\u4ECE\u5382\u5546\u83B7\u53D6").addText((text) => {
+    const modelSetting = new import_obsidian8.Setting(containerEl).setName("\u6A21\u578B").setDesc("\u53EF\u76F4\u63A5\u586B\u5199\u6A21\u578B\u540D\uFF0C\u6216\u70B9\u51FB\u53F3\u4FA7\u6309\u94AE\u4ECE\u5382\u5546\u83B7\u53D6").addText((text) => {
       text.setPlaceholder(preset.defaultModel || "\u586B\u5199\u6A21\u578B\u540D").setValue(saved.model).onChange(async (value) => {
         saved.model = value.trim();
         await this.plugin.saveSettings();
@@ -1850,7 +2158,7 @@ var LLMSettingsSection = class {
       (btn) => btn.setButtonText("\u83B7\u53D6\u6A21\u578B\u5217\u8868").onClick(() => this.fetchModels(btn, modelSetting))
     );
     if (this.fetchedModels.length > 0) {
-      new import_obsidian7.Setting(containerEl).setName(`\u53EF\u7528\u6A21\u578B\uFF08${this.fetchedModels.length} \u4E2A\uFF09`).setDesc("\u9009\u62E9\u540E\u586B\u5165\u4E0A\u65B9\u7684\u6A21\u578B\u8F93\u5165\u6846").addDropdown((dropdown) => {
+      new import_obsidian8.Setting(containerEl).setName(`\u53EF\u7528\u6A21\u578B\uFF08${this.fetchedModels.length} \u4E2A\uFF09`).setDesc("\u9009\u62E9\u540E\u586B\u5165\u4E0A\u65B9\u7684\u6A21\u578B\u8F93\u5165\u6846").addDropdown((dropdown) => {
         dropdown.addOption("", "\u2014 \u8BF7\u9009\u62E9 \u2014");
         for (const model of this.fetchedModels) {
           dropdown.addOption(model, model);
@@ -1864,7 +2172,7 @@ var LLMSettingsSection = class {
         });
       });
     }
-    new import_obsidian7.Setting(containerEl).setName("\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650").setDesc("\u5355\u6B21\u6DA6\u8272\u8FD4\u56DE\u7684\u6700\u5927 token \u6570\uFF0C\u957F\u5F55\u97F3\u88AB\u622A\u65AD\u65F6\u8C03\u5927").addText((text) => {
+    new import_obsidian8.Setting(containerEl).setName("\u8F93\u51FA\u957F\u5EA6\u4E0A\u9650").setDesc("\u5355\u6B21\u6DA6\u8272\u8FD4\u56DE\u7684\u6700\u5927 token \u6570\uFF0C\u957F\u5F55\u97F3\u88AB\u622A\u65AD\u65F6\u8C03\u5927").addText((text) => {
       text.setValue(String(llm.maxTokens)).onChange(async (value) => {
         const num = parseInt(value, 10);
         if (!isNaN(num) && num > 0) {
@@ -1878,7 +2186,7 @@ var LLMSettingsSection = class {
       containerEl,
       async () => testLLMConnection(this.plugin.settings)
     );
-    new import_obsidian7.Setting(containerEl).setName("\u6DA6\u8272\u98CE\u683C").setDesc("\u9ED8\u8BA4\u98CE\u683C\u3002\u5F55\u97F3\u65F6\u4E5F\u53EF\u4EE5\u76F4\u63A5\u5728\u6D6E\u52A8\u5F55\u97F3\u6761\u4E0A\u5207\u6362").addDropdown((dropdown) => {
+    new import_obsidian8.Setting(containerEl).setName("\u6DA6\u8272\u98CE\u683C").setDesc("\u9ED8\u8BA4\u98CE\u683C\u3002\u5F55\u97F3\u65F6\u4E5F\u53EF\u4EE5\u76F4\u63A5\u5728\u6D6E\u52A8\u5F55\u97F3\u6761\u4E0A\u5207\u6362").addDropdown((dropdown) => {
       for (const item of POLISH_STYLE_OPTIONS) {
         dropdown.addOption(item.value, item.label);
       }
@@ -1887,7 +2195,7 @@ var LLMSettingsSection = class {
         await this.plugin.saveSettings();
       });
     });
-    new import_obsidian7.Setting(containerEl).setName("\u6309\u8BED\u4E49\u6392\u7248").setDesc(
+    new import_obsidian8.Setting(containerEl).setName("\u6309\u8BED\u4E49\u6392\u7248").setDesc(
       "\u6DA6\u8272\u540E\u6309\u5185\u5BB9\u52A0\u4E0A\u5C0F\u6807\u9898\u3001\u5217\u8868\u548C\u52A0\u7C97\uFF0C\u5199\u8FDB\u7B14\u8BB0\u65F6\u5C31\u662F\u6392\u597D\u7248\u7684 Markdown\u3002\u300C\u4EC5\u7EA0\u9519\u300D\u98CE\u683C\u4FDD\u6301\u539F\u6837\uFF0C\u4E0D\u6392\u7248"
     ).addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.markdownFormat).onChange(async (value) => {
@@ -1895,14 +2203,22 @@ var LLMSettingsSection = class {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian7.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc("\u989D\u5916\u7684\u6DA6\u8272\u8981\u6C42\uFF0C\u4F1A\u8FFD\u52A0\u5230\u7CFB\u7EDF prompt \u672B\u5C3E\u3002\u4F8B\u5982\uFF1A\u6BCF\u4E2A\u5C0F\u6807\u9898\u4E0B\u4E0D\u8D85\u8FC7\u4E09\u6BB5").addTextArea(
+    new import_obsidian8.Setting(containerEl).setName("\u7ED3\u5408\u5F53\u524D\u7B14\u8BB0\u6392\u7248").setDesc(
+      "\u63D2\u5165\u5230\u7B14\u8BB0\u65F6\uFF0C\u628A\u8FD9\u7BC7\u7B14\u8BB0\u7684\u6807\u9898\u7ED3\u6784\u548C\u5149\u6807\u4F4D\u7F6E\u4E00\u5E76\u4EA4\u7ED9\u6A21\u578B\uFF1A\u5C0F\u6807\u9898\u7684\u5C42\u7EA7\u63A5\u7740\u6240\u5728\u4F4D\u7F6E\u5F80\u4E0B\u6392\uFF1B\u5185\u5BB9\u660E\u663E\u5C5E\u4E8E\u7B14\u8BB0\u91CC\u5DF2\u6709\u7684\u7AE0\u8282\u65F6\uFF0C\u81EA\u52A8\u653E\u5230\u90A3\u4E00\u8282\u672B\u5C3E"
+    ).addToggle(
+      (toggle) => toggle.setValue(this.plugin.settings.noteContext).onChange(async (value) => {
+        this.plugin.settings.noteContext = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian8.Setting(containerEl).setName("\u81EA\u5B9A\u4E49\u6DA6\u8272\u6307\u4EE4").setDesc("\u989D\u5916\u7684\u6DA6\u8272\u8981\u6C42\uFF0C\u4F1A\u8FFD\u52A0\u5230\u7CFB\u7EDF prompt \u672B\u5C3E\u3002\u4F8B\u5982\uFF1A\u6BCF\u4E2A\u5C0F\u6807\u9898\u4E0B\u4E0D\u8D85\u8FC7\u4E09\u6BB5").addTextArea(
       (text) => text.setPlaceholder("\u4F8B\u5982\uFF1A\u6B65\u9AA4\u7EDF\u4E00\u7528\u6709\u5E8F\u5217\u8868\u8F93\u51FA...").setValue(this.plugin.settings.customPrompt).onChange(async (value) => {
         this.plugin.settings.customPrompt = value;
         await this.plugin.saveSettings();
       })
     );
     containerEl.createEl("p", {
-      text: "\u{1F4A1} \u5F55\u5B8C\u5373\u51FA\u6587\u5B57\uFF0C\u6DA6\u8272\u5728\u540E\u53F0\u81EA\u52A8\u5B8C\u6210\uFF0C\u65E0\u9700\u7B49\u5F85\u3002",
+      text: "\u{1F4A1} \u5F55\u5B8C\u5373\u51FA\u6587\u5B57\uFF0C\u6DA6\u8272\u5728\u540E\u53F0\u81EA\u52A8\u5B8C\u6210\uFF0C\u65E0\u9700\u7B49\u5F85\u3002\u5728\u7B14\u8BB0\u91CC\u9009\u4E2D\u4E00\u6BB5\u6587\u5B57\u540E\uFF0C\u70B9\u5F55\u97F3\u6761\u4E0A\u7684 \u2728\u3001\u5728\u53F3\u952E\u83DC\u5355\u91CC\u9009\u300C\u7528 VoxDraft \u6DA6\u8272\u5E76\u6392\u7248\u300D\uFF0C\u6216\u6267\u884C\u547D\u4EE4\u300C\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57\u300D\uFF0C\u53EF\u4EE5\u5355\u72EC\u6DA6\u8272\u8FD9\u4E00\u6BB5\u5E76\u6807\u51FA\u91CD\u70B9\u8BCD\u3002",
       cls: "setting-item-description"
     });
   }
@@ -1922,7 +2238,7 @@ var LLMSettingsSection = class {
   }
   /** 显示测试结果的「测试连接」按钮行 */
   addTestButton(containerEl, testFn) {
-    const setting = new import_obsidian7.Setting(containerEl).setDesc("").addButton((btn) => {
+    const setting = new import_obsidian8.Setting(containerEl).setDesc("").addButton((btn) => {
       btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
       btn.onClick(async () => {
         btn.setButtonText("\u23F3 \u6D4B\u8BD5\u4E2D...");
@@ -1957,6 +2273,7 @@ var DEFAULT_SETTINGS = {
   polishStyle: "formal",
   customPrompt: "",
   markdownFormat: true,
+  noteContext: true,
   recorderMode: "insert"
 };
 function normalizeSettings(saved) {
@@ -1977,7 +2294,7 @@ function normalizeSettings(saved) {
     recorderMode
   });
 }
-var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
+var VoxDraftSettingTab = class extends import_obsidian9.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -1986,8 +2303,8 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
   display() {
     const { containerEl } = this;
     containerEl.empty();
-    new import_obsidian8.Setting(containerEl).setName("\u{1F3A4} \u8BED\u97F3\u8F6C\u6587\u5B57\uFF08STT\uFF09").setHeading();
-    new import_obsidian8.Setting(containerEl).setName("STT \u670D\u52A1\u5546").setDesc("\u9009\u62E9\u8BED\u97F3\u8F6C\u6587\u5B57\u7684\u670D\u52A1\u63D0\u4F9B\u5546").addDropdown((dropdown) => {
+    new import_obsidian9.Setting(containerEl).setName("\u{1F3A4} \u8BED\u97F3\u8F6C\u6587\u5B57\uFF08STT\uFF09").setHeading();
+    new import_obsidian9.Setting(containerEl).setName("STT \u670D\u52A1\u5546").setDesc("\u9009\u62E9\u8BED\u97F3\u8F6C\u6587\u5B57\u7684\u670D\u52A1\u63D0\u4F9B\u5546").addDropdown((dropdown) => {
       const providers = [
         "siliconflow",
         "qwen",
@@ -2009,20 +2326,20 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         text: "\u5728\u706B\u5C71\u5F15\u64CE\u63A7\u5236\u53F0\u521B\u5EFA\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u83B7\u53D6\u51ED\u8BC1\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian8.Setting(containerEl).setName("Access Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Access Key").addText(
+      new import_obsidian9.Setting(containerEl).setName("Access Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Access Key").addText(
         (text) => text.setPlaceholder("AK...").setValue(this.plugin.settings.volcAccessKey).onChange(async (value) => {
           this.plugin.settings.volcAccessKey = value;
           await this.plugin.saveSettings();
         })
       );
-      new import_obsidian8.Setting(containerEl).setName("Secret Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Secret Key").addText((text) => {
+      new import_obsidian9.Setting(containerEl).setName("Secret Key").setDesc("\u706B\u5C71\u5F15\u64CE\u7684 Secret Key").addText((text) => {
         text.setPlaceholder("SK...").setValue(this.plugin.settings.volcSecretKey).onChange(async (value) => {
           this.plugin.settings.volcSecretKey = value;
           await this.plugin.saveSettings();
         });
         text.inputEl.type = "password";
       });
-      new import_obsidian8.Setting(containerEl).setName("App ID").setDesc("\u706B\u5C71\u5F15\u64CE\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u7684 App ID").addText(
+      new import_obsidian9.Setting(containerEl).setName("App ID").setDesc("\u706B\u5C71\u5F15\u64CE\u8BED\u97F3\u8BC6\u522B\u5E94\u7528\u7684 App ID").addText(
         (text) => text.setPlaceholder("4xxxxxxxxxx").setValue(this.plugin.settings.volcAppId).onChange(async (value) => {
           this.plugin.settings.volcAppId = value;
           await this.plugin.saveSettings();
@@ -2038,7 +2355,7 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         text: "\u5728\u963F\u91CC\u4E91\u6A21\u578B\u670D\u52A1\u7075\u79EF\uFF08DashScope\uFF09\u521B\u5EFA API Key\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("\u5343\u95EE\uFF08DashScope\uFF09\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
+      new import_obsidian9.Setting(containerEl).setName("API Key").setDesc("\u5343\u95EE\uFF08DashScope\uFF09\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.qwenApiKey).onChange(async (value) => {
           this.plugin.settings.qwenApiKey = value;
           await this.plugin.saveSettings();
@@ -2054,7 +2371,7 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         text: "\u5728\u7845\u57FA\u6D41\u52A8\u63A7\u5236\u53F0\u521B\u5EFA API Key\u3002SenseVoiceSmall \u6A21\u578B\u6C38\u4E45\u514D\u8D39\uFF0C\u4E2D\u6587\u8BC6\u522B\u6548\u679C\u4F18\u4E8E Whisper\uFF0C\u56FD\u5185\u76F4\u8FDE\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("\u7845\u57FA\u6D41\u52A8\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
+      new import_obsidian9.Setting(containerEl).setName("API Key").setDesc("\u7845\u57FA\u6D41\u52A8\u7684 API Key\uFF0C\u4EE5 sk- \u5F00\u5934").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.siliconflowApiKey).onChange(async (value) => {
           this.plugin.settings.siliconflowApiKey = value;
           await this.plugin.saveSettings();
@@ -2072,7 +2389,7 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         text: "OpenAI \u517C\u5BB9\u63A5\u53E3\u652F\u6301\u5C1A\u672A\u5B8C\u6210\uFF0C\u656C\u8BF7\u671F\u5F85\u3002\u53EF\u7528\u4E8E\u63A5\u5165\u672C\u5730 Whisper \u670D\u52A1\u6216\u4EFB\u4F55 OpenAI \u683C\u5F0F\u7684 STT API\u3002",
         cls: "setting-item-description"
       });
-      new import_obsidian8.Setting(containerEl).setName("API Key").setDesc("OpenAI API Key\uFF08\u9884\u7559\u5B57\u6BB5\uFF09").addText((text) => {
+      new import_obsidian9.Setting(containerEl).setName("API Key").setDesc("OpenAI API Key\uFF08\u9884\u7559\u5B57\u6BB5\uFF09").addText((text) => {
         text.setPlaceholder("sk-...").setValue(this.plugin.settings.openaiApiKey).onChange(async (value) => {
           this.plugin.settings.openaiApiKey = value;
           await this.plugin.saveSettings();
@@ -2080,12 +2397,12 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         text.inputEl.type = "password";
       });
     }
-    new import_obsidian8.Setting(containerEl).setName("\u{1F4C2} \u6587\u4EF6\u5B58\u653E\u8DEF\u5F84").setHeading();
+    new import_obsidian9.Setting(containerEl).setName("\u{1F4C2} \u6587\u4EF6\u5B58\u653E\u8DEF\u5F84").setHeading();
     containerEl.createEl("p", {
       text: "\u7B14\u8BB0\u6A21\u5F0F\u548C\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u4F4D\u7F6E\uFF0C\u76F8\u5BF9\u4E8E vault \u6839\u76EE\u5F55\u3002\u7559\u7A7A\u8868\u793A vault \u6839\u76EE\u5F55\u3002",
       cls: "setting-item-description"
     });
-    new import_obsidian8.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc(
+    new import_obsidian9.Setting(containerEl).setName("\u7B14\u8BB0\u5B58\u653E\u6587\u4EF6\u5939").setDesc(
       "\u8BED\u97F3\u7B14\u8BB0 .md \u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84\u3002\u5F55\u97F3\u6761\u4E0A\u70B9 \u{1F4DD} / \u{1F3B5} \u53EF\u5207\u6362\u300C\u63D2\u5165\u300D\u548C\u300C\u7B14\u8BB0\u300D\u6A21\u5F0F\uFF0C\u9009\u62E9\u4F1A\u88AB\u8BB0\u4F4F"
     ).addText(
       (text) => text.setPlaceholder("\u7559\u7A7A = vault \u6839\u76EE\u5F55").setValue(this.plugin.settings.noteFolder).onChange(async (value) => {
@@ -2093,7 +2410,7 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
-    new import_obsidian8.Setting(containerEl).setName("\u97F3\u9891\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u5F55\u97F3\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
+    new import_obsidian9.Setting(containerEl).setName("\u97F3\u9891\u5B58\u653E\u6587\u4EF6\u5939").setDesc("\u5F55\u97F3\u97F3\u9891\u6587\u4EF6\u7684\u5B58\u653E\u8DEF\u5F84").addText(
       (text) => text.setPlaceholder('\u9ED8\u8BA4 "voice"').setValue(this.plugin.settings.audioFolder).onChange(async (value) => {
         this.plugin.settings.audioFolder = value.trim();
         await this.plugin.saveSettings();
@@ -2105,7 +2422,7 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
    * 添加一个"测试连接"按钮，点击后执行测试并显示结果
    */
   addTestButton(label, testFn) {
-    const setting = new import_obsidian8.Setting(this.containerEl).setDesc("").addButton((btn) => {
+    const setting = new import_obsidian9.Setting(this.containerEl).setDesc("").addButton((btn) => {
       btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
       btn.onClick(async () => {
         btn.setButtonText("\u23F3 \u6D4B\u8BD5\u4E2D...");
@@ -2115,10 +2432,10 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
           btn.setButtonText("\u6D4B\u8BD5\u8FDE\u63A5");
           btn.setDisabled(false);
           if (result.ok) {
-            new import_obsidian8.Notice(result.message, 3e3);
+            new import_obsidian9.Notice(result.message, 3e3);
             setting.setDesc(`\u2705 ${result.message}`);
           } else {
-            new import_obsidian8.Notice(`\u274C ${result.message}`, 5e3);
+            new import_obsidian9.Notice(`\u274C ${result.message}`, 5e3);
             setting.setDesc(`\u274C ${result.message}`);
           }
         } catch (err) {
@@ -2133,7 +2450,8 @@ var VoxDraftSettingTab = class extends import_obsidian8.PluginSettingTab {
 
 // src/main.ts
 var MIC_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>`;
-var VoxDraftPlugin = class extends import_obsidian9.Plugin {
+var WAND_ICON = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>`;
+var VoxDraftPlugin = class extends import_obsidian10.Plugin {
   constructor() {
     super(...arguments);
     this.floatingRecorder = null;
@@ -2143,7 +2461,8 @@ var VoxDraftPlugin = class extends import_obsidian9.Plugin {
     this.statusBarItem = this.addStatusBarItem();
     this.statusBarItem.addClass("vd-status-bar-idle");
     this.statusBarItem.textContent = "\u{1F399} \u5F85\u547D";
-    (0, import_obsidian9.addIcon)("vd-mic", MIC_ICON);
+    (0, import_obsidian10.addIcon)("vd-mic", MIC_ICON);
+    (0, import_obsidian10.addIcon)("vd-wand", WAND_ICON);
     this.floatingRecorder = new FloatingRecorder(this);
     this.addCommand({
       id: "open-voice-recorder",
@@ -2153,6 +2472,23 @@ var VoxDraftPlugin = class extends import_obsidian9.Plugin {
         this.openRecorder();
       }
     });
+    this.addCommand({
+      id: "polish-selection",
+      name: "\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57",
+      icon: "vd-wand",
+      editorCallback: () => {
+        void polishSelection(this);
+      }
+    });
+    this.registerEvent(
+      this.app.workspace.on("editor-menu", (menu) => {
+        menu.addItem(
+          (item) => item.setTitle("\u7528 VoxDraft \u6DA6\u8272\u5E76\u6392\u7248").setIcon("vd-wand").onClick(() => {
+            void polishSelection(this);
+          })
+        );
+      })
+    );
     const ribbonIcon = this.addRibbonIcon("message-square", "VoxDraft", () => {
       this.openRecorder();
     });

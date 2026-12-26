@@ -27,6 +27,24 @@ import {
   renumberVoiceNotes,
   resolveFolder,
 } from "../utils/voice-notes";
+import {
+  describeNoteContext,
+  findSection,
+  headingPathAt,
+  isInsideSection,
+  parseHeadings,
+  pathLabel,
+  sectionInsertionSpot,
+  sectionInsertText,
+} from "../utils/note-structure";
+import { polishSelection } from "../utils/selection-polish";
+
+/** 写进 Markdown 编辑器的那段原文：位置和实际内容，后台润色靠它找到并替换 */
+interface Insertion {
+  start: { line: number; ch: number };
+  end: { line: number; ch: number };
+  text: string;
+}
 
 type RecorderState = "idle" | "recording" | "stt" | "polishing" | "done";
 
@@ -53,6 +71,9 @@ export class FloatingRecorder {
 
   /** 这次录音的文字是否会写进 Markdown 环境（笔记或 Obsidian 编辑器），决定润色时要不要排版 */
   private polishMarkdown = false;
+
+  /** 插入前记下的笔记标题结构和光标位置，润色时交给模型 */
+  private noteContext: string | null = null;
 
   // DOM
   private panelEl!: HTMLElement;
@@ -143,6 +164,16 @@ export class FloatingRecorder {
     this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
     this.updateStyleButton();
     this.panelEl.appendChild(this.styleBtn);
+
+    // 润色选中文字按钮：对笔记里当前选中的文字润色并排版
+    const polishBtn = document.createElement("button");
+    polishBtn.className = "vd-floating-mode";
+    polishBtn.textContent = "✨";
+    polishBtn.title = "润色并排版选中的文字（先在笔记里选中一段）";
+    polishBtn.addEventListener("click", () => {
+      void polishSelection(this.plugin);
+    });
+    this.panelEl.appendChild(polishBtn);
 
     // 状态文字
     this.statusEl = document.createElement("span");
@@ -381,6 +412,7 @@ export class FloatingRecorder {
     if (!text) return;
 
     this.polishMarkdown = this.writesIntoMarkdown();
+    this.captureNoteContext();
     // 上一次插入的位置记录作废，只有本次写进 Markdown 编辑器时才会重新记录
     this.insertedStart = this.insertedEnd = null;
     this.insertedRaw = "";
@@ -408,6 +440,91 @@ export class FloatingRecorder {
     return true;
   }
 
+  /**
+   * 记下当前笔记的标题结构和光标位置
+   *
+   * 必须在插入之前调用，这样交给模型的笔记里还没有这段录音的文字。
+   * 只有文字要写进当前打开的笔记时才需要；写进普通输入框或新建笔记时没有可参考的结构。
+   */
+  private captureNoteContext() {
+    this.noteContext = null;
+    if (
+      !this.plugin.settings.noteContext ||
+      !this.polishMarkdown ||
+      this.mode !== "insert"
+    ) {
+      return;
+    }
+    const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    const target = this.savedTarget;
+    if (!view || !target || target.tagName === "INPUT" || target.tagName === "TEXTAREA") {
+      return;
+    }
+
+    const editor = view.editor;
+    const cursor = editor.getCursor("from");
+    const lines = editor.getValue().split("\n");
+    const before =
+      lines.slice(0, cursor.line).join("\n") +
+      (cursor.line > 0 ? "\n" : "") +
+      (lines[cursor.line] ?? "").slice(0, cursor.ch);
+    this.noteContext = describeNoteContext(lines, cursor.line, before);
+  }
+
+  /**
+   * 把刚插入的原文挪到模型指定的章节末尾
+   *
+   * 返回归入的章节名称；以下情况不挪动、保持原位并返回 null：
+   * 笔记里找不到这一节、用户已经改过原文、光标本来就在这一节里。
+   */
+  private moveIntoSection(
+    editor: {
+      getValue(): string;
+      getSelection(): string;
+      setSelection(
+        from: { line: number; ch: number },
+        to: { line: number; ch: number }
+      ): void;
+      replaceRange(
+        replacement: string,
+        from: { line: number; ch: number },
+        to?: { line: number; ch: number }
+      ): void;
+    },
+    insertion: Insertion,
+    under: string[],
+    polished: string
+  ): string | null {
+    const lines = editor.getValue().split("\n");
+    const headings = parseHeadings(lines);
+    const target = findSection(headings, under);
+    if (!target) return null;
+
+    // 原文必须原封不动地还在插入时的位置
+    editor.setSelection(insertion.start, insertion.end);
+    if (editor.getSelection() !== insertion.text) return null;
+    if (isInsideSection(headings, target, insertion.start.line)) return null;
+
+    editor.replaceRange("", insertion.start, insertion.end);
+
+    // 删掉原文后行号变了，按标题重新找一次
+    const movedLines = editor.getValue().split("\n");
+    const movedHeadings = parseHeadings(movedLines);
+    const movedTarget = findSection(movedHeadings, under);
+    if (!movedTarget) {
+      // 找不到的话把润色结果放回原来的位置，不让内容丢失
+      editor.replaceRange(polished, insertion.start, insertion.start);
+      return null;
+    }
+
+    const spot = sectionInsertionSpot(movedLines, movedHeadings, movedTarget);
+    const at = { line: spot.line, ch: 0 };
+    editor.replaceRange(sectionInsertText(polished, spot), at, at);
+    return pathLabel(
+      headingPathAt(movedHeadings, movedTarget.line + 1).map((h) => h.text)
+    );
+  }
+
   /** 后台润色：成功就把原文替换成润色结果，失败则保留原文 */
   private async backgroundPolish() {
     const rawText = this.rawText;
@@ -416,7 +533,8 @@ export class FloatingRecorder {
     // 润色期间若再次录音，这些记录会被新一轮覆盖，所以先把本轮的记下来
     const markdown = this.polishMarkdown;
     const needTitle = !!noteFile;
-    const insertion =
+    const context = this.noteContext;
+    const insertion: Insertion | null =
       this.insertedStart && this.insertedEnd
         ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText }
         : null;
@@ -429,7 +547,7 @@ export class FloatingRecorder {
         rawText,
         this.plugin.settings.polishStyle as PolishStyle,
         this.plugin.settings.customPrompt || undefined,
-        { markdown, title: needTitle }
+        { markdown, title: needTitle, context: context ?? undefined }
       );
 
       if (!result.polished || result.polished === rawText) {
@@ -453,6 +571,20 @@ export class FloatingRecorder {
       const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
       if (view) {
         const editor = view.editor;
+
+        // 0️⃣ 模型指定了归属的章节：光标不在那一节时，把原文挪到那一节末尾
+        if (result.under && insertion) {
+          const placed = this.moveIntoSection(
+            editor,
+            insertion,
+            result.under,
+            result.polished
+          );
+          if (placed) {
+            new Notice(`✅ 润色已完成，已归入「${placed}」`, 4000);
+            return;
+          }
+        }
 
         // 1️⃣ 按记录的位置替换（用户没动过原文 → 最精确）
         if (insertion) {

@@ -16,12 +16,15 @@ import {
   isLLMConfigReady,
   resolveLLMConfig,
 } from "./llm-provider";
+import { extractPlacement } from "../utils/note-structure";
 
 export interface PolishResult {
   original: string;
   polished: string;
   /** 模型输出是否因为达到长度上限而被截断 */
   truncated: boolean;
+  /** 模型认为这段内容属于当前笔记的哪一节（标题路径）；没有指定时为 null */
+  under: string[] | null;
 }
 
 export interface LLMTestResult {
@@ -69,6 +72,10 @@ export interface PolishOptions {
   markdown?: boolean;
   /** 正文第一行用一级标题概括全文（新建笔记时使用），需要同时开启 markdown */
   title?: boolean;
+  /** 当前笔记的说明（标题结构、光标所在章节），需要同时开启 markdown */
+  context?: string;
+  /** 输入是用户在笔记里选中的文字：保留作者用词，并标出重点词 */
+  source?: "selection";
 }
 
 /**
@@ -84,15 +91,45 @@ function buildPolishSystemPrompt(
 ): string {
   // 「仅纠错」只改错字，加标题和列表已经算改写，所以不排版
   const useMarkdown = !!options.markdown && style !== "raw";
+  const useContext = useMarkdown && !!options.context;
+  const isSelection = options.source === "selection";
+  const boldRule = isSelection
+    ? "用加粗标出重点词：关键术语、核心结论和重要数字都要加粗，每段挑最关键的几处，不要整句加粗"
+    : "关键术语、结论和重要数字用加粗标出";
   const markdownRules = useMarkdown
-    ? `- 用 Markdown 按语义排版：讲了几个不同主题时，给每个主题加小标题；并列的要点、条件写成无序列表，有先后顺序的步骤写成有序列表；关键术语、结论和重要数字用加粗标出
+    ? `- 用 Markdown 按语义排版：讲了几个不同主题时，给每个主题加小标题；并列的要点、条件写成无序列表，有先后顺序的步骤写成有序列表；${boldRule}
 - 排版要贴合内容：内容简短或只讲一件事时不加小标题；连贯的论述保持自然段，不要把每句话都拆成列表项
 - 小标题要概括这部分在讲什么，不要用「第一部分」这类没有信息的标题
-- 小标题从二级（##）开始；不要使用表格、引用块和代码块，除非原文描述的就是这些内容
+- ${
+      useContext
+        ? "小标题的层级按下面「当前笔记」中的说明确定，最深到六级"
+        : "小标题从二级（##）开始"
+    }；不要使用表格、引用块和代码块，除非原文描述的就是这些内容
 ${options.title ? "- 第一行用一个一级标题概括整段内容（# 标题），标题后空一行再写正文\n" : ""}`
     : "";
 
-  return `你是一位文字整理编辑。用户发来的是一段语音识别转写出来的文字，请按下面的要求把它整理成通顺的文字。
+  // 把笔记的标题结构和光标位置告诉模型，让它接着笔记的层级排版，并指出内容属于哪一节
+  const contextRules = useContext
+    ? `
+当前笔记：
+${options.context}
+
+结合当前笔记排版的要求：
+- 小标题的层级接着这段内容所在位置的层级往下排：所在位置的标题是 N 级时，小标题从 N+1 级开始；写了归属标记时，以归属的那一节为准。所在位置不在任何标题之下时，小标题从二级（##）开始
+- 这段内容明显属于笔记里已有的某一节时，在输出的第一行写一个归属标记：<!-- under: 标题A > 标题B -->。其中的标题按层级从外到内逐字照抄笔记里已有的标题文字（不含 #），用「 > 」分隔；正文从第二行开始
+- 这段内容本身是独立的一节，或者无法确定属于哪一节时，不要写归属标记
+- 归属到已有的一节时，不要再写出和该节标题含义相同的小标题
+`
+    : "";
+
+  const intro = isSelection
+    ? "你是一位文字编辑。用户发来的是从笔记里选中的一段文字，请按下面的要求润色并排版。"
+    : "你是一位文字整理编辑。用户发来的是一段语音识别转写出来的文字，请按下面的要求把它整理成通顺的文字。";
+  const sourceRule = isSelection
+    ? "- 原文是用户自己写下的内容：只修正明显的错别字、病句和标点，保留作者的用词和语气"
+    : "- 原文是语音识别结果，可能存在同音字错误、重复和缺失的标点；结合上下文修正明显的识别错误并补全标点";
+
+  return `${intro}
 
 整理要求：${styleInstruction(style)}
 
@@ -100,8 +137,8 @@ ${options.title ? "- 第一行用一个一级标题概括整段内容（# 标题
 - 保留原意、说话人的观点和信息的先后顺序；不补充原文没有的内容，不做评价
 - 保留说话时使用的语言，中英文混说的部分保持原样，不要翻译
 - 人名、地名、机构名、专有名词、术语、数字、日期、代码、命令、文件名、链接保持原样，不要换成别的写法
-- 原文是语音识别结果，可能存在同音字错误、重复和缺失的标点；结合上下文修正明显的识别错误并补全标点
-${style === "raw" ? "" : "- 内容较长时按语义分成若干段\n"}${markdownRules}- 只输出整理后的文字：不要开场白、解释、总结、备注，也不要给全文加引号或代码块${
+${sourceRule}
+${style === "raw" ? "" : "- 内容较长时按语义分成若干段\n"}${markdownRules}- 只输出整理后的文字：不要开场白、解释、总结、备注，也不要给全文加引号或代码块${contextRules}${
     extraInstructions ? `\n\n额外要求：${extraInstructions}` : ""
   }`;
 }
@@ -261,14 +298,15 @@ export async function polishText(
     settings.llm.maxTokens
   );
 
-  const polished = cleanPolishedText(reply.content);
-  if (!polished) {
+  const placement = extractPlacement(cleanPolishedText(reply.content));
+  if (!placement.text) {
     throw new Error(describeEmptyReply(reply));
   }
 
   return {
     original: text,
-    polished,
+    polished: placement.text,
+    under: placement.under,
     truncated: reply.finishReason === "length",
   };
 }

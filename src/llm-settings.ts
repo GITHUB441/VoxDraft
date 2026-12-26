@@ -214,6 +214,20 @@ export class LLMSettingsSection {
       );
 
     new Setting(containerEl)
+      .setName("结合当前笔记排版")
+      .setDesc(
+        "插入到笔记时，把这篇笔记的标题结构和光标位置一并交给模型：小标题的层级接着所在位置往下排；内容明显属于笔记里已有的章节时，自动放到那一节末尾"
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.noteContext)
+          .onChange(async (value) => {
+            this.plugin.settings.noteContext = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("自定义润色指令")
       .setDesc("额外的润色要求，会追加到系统 prompt 末尾。例如：每个小标题下不超过三段")
       .addTextArea((text) =>
@@ -227,7 +241,7 @@ export class LLMSettingsSection {
       );
 
     containerEl.createEl("p", {
-      text: "💡 录完即出文字，润色在后台自动完成，无需等待。",
+      text: "💡 录完即出文字，润色在后台自动完成，无需等待。在笔记里选中一段文字后，点录音条上的 ✨、在右键菜单里选「用 VoxDraft 润色并排版」，或执行命令「润色并排版选中的文字」，可以单独润色这一段并标出重点词。",
       cls: "setting-item-description",
     });
   }

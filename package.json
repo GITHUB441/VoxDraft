@@ -1,6 +1,6 @@
 {
   "name": "voxdraft",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Record your voice, transcribe it, polish the text with the AI model of your choice, and insert it at your cursor or into a new note.",
   "main": "main.js",
   "scripts": {
@@ -10,7 +10,14 @@
     "typecheck": "tsc --noEmit --strictNullChecks --noImplicitAny --target ES6 --module ESNext --moduleResolution bundler --lib DOM,ES5,ES6,ES7 --isolatedModules --importHelpers --skipLibCheck src/main.ts",
     "prepublish": "npm run build"
   },
-  "keywords": ["obsidian", "plugin", "voice", "speech-to-text", "ai", "writing"],
+  "keywords": [
+    "obsidian",
+    "plugin",
+    "voice",
+    "speech-to-text",
+    "ai",
+    "writing"
+  ],
   "author": "GITHUB441",
   "license": "MIT",
   "repository": {

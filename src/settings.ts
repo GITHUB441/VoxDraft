@@ -42,6 +42,8 @@ export interface VoxDraftSettings {
   customPrompt: string;
   /** 润色结果按语义排版成 Markdown（小标题、列表、加粗） */
   markdownFormat: boolean;
+  /** 插入笔记时参考该笔记的标题结构：层级接着排，并归入已有的章节 */
+  noteContext: boolean;
 
   // ── 录音条 ──
   /** 录音条上次使用的模式；重开 Obsidian 后保持 */
@@ -65,6 +67,7 @@ export const DEFAULT_SETTINGS: VoxDraftSettings = {
   polishStyle: "formal",
   customPrompt: "",
   markdownFormat: true,
+  noteContext: true,
   recorderMode: "insert",
 };
 

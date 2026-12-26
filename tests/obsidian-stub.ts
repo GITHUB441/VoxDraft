@@ -30,6 +30,7 @@ export class Notice {}
 export class Plugin {}
 export class PluginSettingTab {}
 export class Setting {}
+export class MarkdownView {}
 export function addIcon(): void {}
 
 /** 与 Obsidian 的 normalizePath 行为一致的最小实现 */

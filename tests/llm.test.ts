@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { stub } from "./obsidian-stub";
 import { noteTests } from "./notes.test";
+import { structureTests } from "./structure.test";
 import { normalizeSettings } from "../src/settings";
 import {
   LLM_PRESETS,
@@ -270,6 +271,40 @@ test("「仅纠错」风格即使开启排版也不加标题和列表", async ()
   assert.match(prompt, /不要改写/);
 });
 
+test("结合当前笔记排版默认开启，用户关闭后保持关闭", () => {
+  assert.equal(normalizeSettings({}).noteContext, true);
+  assert.equal(normalizeSettings({ noteContext: false }).noteContext, false);
+});
+
+test("提供笔记上下文时提示词要求接着层级排，并说明归属标记的写法", async () => {
+  stub.calls = [];
+  stub.handler = okReply("结果");
+  await polishText(settingsWith("deepseek"), "原文", "formal", undefined, {
+    markdown: true,
+    context: "已有的标题结构：\n- ## 软件测试",
+  });
+  const prompt = JSON.parse(stub.calls[0].body ?? "{}").messages[0].content;
+  assert.match(prompt, /当前笔记：\n已有的标题结构/);
+  assert.match(prompt, /归属标记/);
+  assert.match(prompt, /<!-- under: 标题A > 标题B -->/);
+  // 层级改由笔记决定，不再固定从二级开始
+  assert.doesNotMatch(prompt, /- 小标题从二级（##）开始；/);
+});
+
+test("没有笔记上下文时不提归属标记，小标题仍从二级开始", async () => {
+  const prompt = await promptOf({ markdown: true });
+  assert.doesNotMatch(prompt, /归属标记/);
+  assert.match(prompt, /- 小标题从二级（##）开始；/);
+});
+
+test("模型指定归属章节时，从润色结果里取出章节路径并去掉标记", async () => {
+  stub.calls = [];
+  stub.handler = okReply("<!-- under: 软件测试 > 白盒测试 -->\n整理后的正文");
+  const result = await polishText(settingsWith("deepseek"), "原文");
+  assert.deepEqual(result.under, ["软件测试", "白盒测试"]);
+  assert.equal(result.polished, "整理后的正文");
+});
+
 test("录音条模式会被记住，非法值按插入模式处理", () => {
   assert.equal(normalizeSettings({ recorderMode: "note" }).recorderMode, "note");
   assert.equal(normalizeSettings({ recorderMode: "insert" }).recorderMode, "insert");
@@ -315,7 +350,7 @@ test("风格在四种之间循环切换", () => {
   assert.equal(nextPolishStyle("raw"), "formal");
 });
 
-tests.push(...noteTests);
+tests.push(...noteTests, ...structureTests);
 
 let failed = 0;
 for (const [name, fn] of tests) {
