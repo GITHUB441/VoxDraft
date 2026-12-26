@@ -202,7 +202,7 @@ export class LLMSettingsSection {
     new Setting(containerEl)
       .setName("按语义排版")
       .setDesc(
-        "润色后按内容加上小标题、列表和加粗，写进笔记时就是排好版的 Markdown。「仅纠错」风格保持原样，不排版"
+        "润色后按内容加上小标题、列表、加粗和颜色标记，写进笔记时就是排好版的 Markdown。「仅纠错」风格保持原样，不排版"
       )
       .addToggle((toggle) =>
         toggle

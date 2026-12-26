@@ -68,13 +68,13 @@ function styleInstruction(style: PolishStyle): string {
 
 /** 排版选项 */
 export interface PolishOptions {
-  /** 按语义用 Markdown 排版（小标题、列表、加粗）；「仅纠错」风格下无效 */
+  /** 按语义用 Markdown 排版（小标题、列表、加粗和颜色标记）；「仅纠错」风格下无效 */
   markdown?: boolean;
   /** 正文第一行用一级标题概括全文（新建笔记时使用），需要同时开启 markdown */
   title?: boolean;
   /** 当前笔记的说明（标题结构、光标所在章节），需要同时开启 markdown */
   context?: string;
-  /** 输入是用户在笔记里选中的文字：保留作者用词，并标出重点词 */
+  /** 输入是用户在笔记里选中的文字：保留作者用词，并标出重点 */
   source?: "selection";
 }
 
@@ -93,19 +93,25 @@ function buildPolishSystemPrompt(
   const useMarkdown = !!options.markdown && style !== "raw";
   const useContext = useMarkdown && !!options.context;
   const isSelection = options.source === "selection";
-  const boldRule = isSelection
-    ? "用加粗标出重点词：关键术语、核心结论和重要数字都要加粗，每段挑最关键的几处，不要整句加粗"
-    : "关键术语、结论和重要数字用加粗标出";
+  // Obsidian 的 Markdown 没有彩色文字，颜色标记用内联 HTML 写；这几个色值在明暗主题下都能看清
+  const emphasisRules = `- 标出重点时用加粗和颜色区分层次，每段只挑最关键的几处，不要整句、整段都标记：
+  - 加粗：关键术语、核心结论和重要数字
+  - 高亮 ==文字==：最需要记住的那一句结论，没有就不加
+  - 红色 <span style="color:#e0403f">文字</span>：易错点、注意事项和限制条件（必须、不能、注意之类的提醒）
+  - 蓝色 <span style="color:#1976d2">文字</span>：术语和定义
+  - 绿色 <span style="color:#388e3c">文字</span>：示例、技巧和补充说明
+  - 不属于以上类型的内容只加粗，不要硬套颜色；同一段文字只用一种标记，不要叠加；颜色标记只用在正文文字上，不要用在标题里`;
   const markdownRules = useMarkdown
-    ? `- 用 Markdown 按语义排版：讲了几个不同主题时，给每个主题加小标题；并列的要点、条件写成无序列表，有先后顺序的步骤写成有序列表；${boldRule}
+    ? `- 用 Markdown 按语义排版：讲了几个不同主题时，给每个主题加小标题；并列的要点、条件写成无序列表，有先后顺序的步骤写成有序列表
 - 排版要贴合内容：内容简短或只讲一件事时不加小标题；连贯的论述保持自然段，不要把每句话都拆成列表项
 - 小标题要概括这部分在讲什么，不要用「第一部分」这类没有信息的标题
 - ${
       useContext
         ? "小标题的层级按下面「当前笔记」中的说明确定，最深到六级"
         : "小标题从二级（##）开始"
-    }；不要使用表格、引用块和代码块，除非原文描述的就是这些内容
-${options.title ? "- 第一行用一个一级标题概括整段内容（# 标题），标题后空一行再写正文\n" : ""}`
+    }；不要使用表格、引用块和代码块，除非原文描述的就是这些内容；除了上面指定的颜色标记，不要输出其他 HTML
+${options.title ? "- 第一行用一个一级标题概括整段内容（# 标题），标题后空一行再写正文\n" : ""}${emphasisRules}
+`
     : "";
 
   // 把笔记的标题结构和光标位置告诉模型，让它接着笔记的层级排版，并指出内容属于哪一节

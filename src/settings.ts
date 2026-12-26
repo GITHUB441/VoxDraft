@@ -40,7 +40,7 @@ export interface VoxDraftSettings {
   polishStyle: "formal" | "concise" | "casual" | "raw";
   /** 自定义润色指令（追加到系统 prompt 末尾） */
   customPrompt: string;
-  /** 润色结果按语义排版成 Markdown（小标题、列表、加粗） */
+  /** 润色结果按语义排版成 Markdown（小标题、列表、加粗和颜色标记） */
   markdownFormat: boolean;
   /** 插入笔记时参考该笔记的标题结构：层级接着排，并归入已有的章节 */
   noteContext: boolean;

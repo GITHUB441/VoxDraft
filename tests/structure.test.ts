@@ -373,7 +373,7 @@ structureTests.push([
 ]);
 
 structureTests.push([
-  "选中文本润色：把整行的原文交给模型（要求标出重点词），结果写回原位",
+  "选中文本润色：把整行的原文交给模型（要求标出重点，用颜色区分），结果原样写回",
   async () => {
     const { polishSelection } = await import("../src/utils/selection-polish");
     const { normalizeSettings } = await import("../src/settings");
@@ -387,23 +387,23 @@ structureTests.push([
     };
     plugin.settings.llm.providers.deepseek.apiKey = "sk-test";
 
+    const reply = '这是**润色后**的一段话，包含<span style="color:#e0403f">易错点</span>和==核心结论==。';
     stub.calls = [];
     stub.handler = async () => ({
       status: 200,
-      json: { choices: [{ message: { content: "这是**润色后**的一段话，包含**重点词**。" }, finish_reason: "stop" }] },
+      json: { choices: [{ message: { content: reply }, finish_reason: "stop" }] },
     });
     const started = await polishSelection(plugin);
 
     assert.equal(started, true);
-    assert.equal(
-      editor.text,
-      "# 笔记\n\n这是**润色后**的一段话，包含**重点词**。\n\n后面还有内容。"
-    );
+    // 颜色标记和高亮原样写回，不会被清理掉
+    assert.equal(editor.text, "# 笔记\n\n" + reply + "\n\n后面还有内容。");
     const body = JSON.parse(stub.calls[0].body ?? "{}");
     // 发给模型的是选中的整行，不是选中的半句
     assert.equal(body.messages[1].content, "这是需要润色的一段话，包含重点词。");
     assert.match(body.messages[0].content, /从笔记里选中的一段文字/);
-    assert.match(body.messages[0].content, /用加粗标出重点词/);
+    assert.match(body.messages[0].content, /用加粗和颜色区分层次/);
+    assert.match(body.messages[0].content, /红色 <span style="color:#e0403f">文字<\/span>/);
     assert.match(body.messages[0].content, /保留作者的用词和语气/);
     // 小标题层级接着笔记结构排
     assert.match(body.messages[0].content, /当前笔记：/);

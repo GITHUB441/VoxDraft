@@ -259,6 +259,25 @@ test("开启排版时提示词要求小标题、列表和加粗，但不要一�
   assert.doesNotMatch(prompt, /一级标题/);
 });
 
+test("开启排版时用颜色区分重点的类型，并要求标记克制", async () => {
+  const prompt = await promptOf({ markdown: true });
+  assert.match(prompt, /高亮 ==文字==/);
+  assert.match(prompt, /红色 <span style="color:#e0403f">文字<\/span>/);
+  assert.match(prompt, /蓝色 <span style="color:#1976d2">文字<\/span>/);
+  assert.match(prompt, /绿色 <span style="color:#388e3c">文字<\/span>/);
+  assert.match(prompt, /易错点、注意事项和限制条件/);
+  assert.match(prompt, /不要硬套颜色/);
+  assert.match(prompt, /只用一种标记，不要叠加/);
+  assert.match(prompt, /除了上面指定的颜色标记，不要输出其他 HTML/);
+});
+
+test("关闭排版时不要求任何重点标记", async () => {
+  const prompt = await promptOf({ markdown: false });
+  assert.doesNotMatch(prompt, /加粗/);
+  assert.doesNotMatch(prompt, /<span/);
+  assert.doesNotMatch(prompt, /==文字==/);
+});
+
 test("新建笔记时额外要求第一行给出一级标题", async () => {
   const prompt = await promptOf({ markdown: true, title: true });
   assert.match(prompt, /一级标题/);

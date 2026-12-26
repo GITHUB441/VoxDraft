@@ -22,7 +22,7 @@ Record your voice, let an AI model polish the transcription, and insert it at yo
 - 🤖 **多语音识别服务商** — 支持硅基流动 / 千问（通义 DashScope）/ 火山引擎
 - ✨ **多家厂商和模型的 AI 润色** — DeepSeek、通义千问、硅基流动、豆包、Kimi、智谱 GLM、OpenAI、Gemini、本地 Ollama，以及任意 OpenAI 兼容接口
 - ✂️ **四种润色风格** — 正式 / 简洁 / 口语化 / 仅纠错，可在录音条上直接切换
-- 🧩 **按语义排版** — 润色结果自动带上小标题、列表和加粗，写进笔记即是排好版的 Markdown
+- 🧩 **按语义排版** — 润色结果自动带上小标题、列表、加粗和颜色标记，写进笔记即是排好版的 Markdown
 - 🧭 **接着笔记结构排版** — 插入已有笔记时，小标题层级接着所在位置往下排；内容属于某个已有章节时，自动放到那一节末尾
 - ✨ **润色选中的文字** — 选中一段文字，一键润色、排版并标出重点词
 - 📝 **插入模式** — 光标在哪个输入框，文字就插哪，不限于 Obsidian 编辑器
@@ -37,11 +37,11 @@ Record your voice, let an AI model polish the transcription, and insert it at yo
 
 The recognized text is written first, then the polished version replaces it in the background. If the original text can no longer be found (for example you edited it in the meantime), the polished text is copied to the clipboard instead.
 
-Polished text is laid out as Markdown according to its meaning: sub-headings for distinct topics, lists for parallel points or steps, bold for key terms. In note mode the first line is a heading that sums up the content.
+Polished text is laid out as Markdown according to its meaning: sub-headings for distinct topics, lists for parallel points or steps, and emphasis marked by meaning — bold for key terms and figures, `==highlight==` for the one conclusion worth remembering, red for pitfalls, cautions and constraints, blue for terms and definitions, and green for examples, tips and asides. In note mode the first line is a heading that sums up the content.
 
 When inserting into an existing note, the note's heading outline and the cursor position are handed to the model as well, so sub-headings continue the note's own hierarchy, and text that clearly belongs to an existing section is placed at the end of that section (a notice tells you where it went).
 
-To polish text you have already written, select it and run **VoxDraft: Polish and format selection** (also available from the editor's right-click menu and the **润色选中** button on the floating bar). The selection is polished, formatted by meaning, and its key terms are marked in bold.
+To polish text you have already written, select it and run **VoxDraft: Polish and format selection** (also available from the editor's right-click menu and the **润色选中** button on the floating bar). The selection is polished, formatted by meaning, and its key terms are marked with bold and colours, the same way as recorded text.
 
 | Button | Purpose |
 |--------|---------|
@@ -65,7 +65,17 @@ The second line of the bar always says what will happen next. Drag the bar by it
 - **插入模式**：文字写到光标位置，不会新建文件。要把一段话录进已有的笔记时用这个。
 - **笔记模式**：每次录音新建一篇 `.md` 笔记并保存录音，存放在「笔记存放文件夹」下。想单独成篇时点录音条上的「插入」切到这个模式，选择会被记住。
 
-润色结果会按语义排成 Markdown：讲了几个主题就分几个小标题，并列的要点和步骤写成列表，关键术语和结论加粗。笔记模式下正文第一行是概括整段内容的标题。「仅纠错」风格只改错字，不排版。
+润色结果会按语义排成 Markdown：讲了几个主题就分几个小标题，并列的要点和步骤写成列表，重点按含义标记：
+
+| 标记 | 用于 |
+|------|------|
+| **加粗** | 关键术语、核心结论和重要数字 |
+| `==高亮==` | 最需要记住的那一句结论 |
+| <span style="color:#e0403f">红色</span> | 易错点、注意事项和限制条件 |
+| <span style="color:#1976d2">蓝色</span> | 术语和定义 |
+| <span style="color:#388e3c">绿色</span> | 示例、技巧和补充说明 |
+
+标记会保持克制，不属于以上类型的内容只加粗。颜色用的是 Obsidian 支持的内联 HTML，在阅读视图和实时预览中生效。笔记模式下正文第一行是概括整段内容的标题。「仅纠错」风格只改错字，不排版、不标记。
 
 插入到已有笔记时，插件还会把这篇笔记的标题结构和光标位置交给模型：小标题的层级接着光标所在位置往下排（例如光标在三级标题之下，小标题就从四级开始）；如果这段内容明显属于笔记里已有的某一节，会自动放到那一节的末尾，并提示归入了哪一节。找不到对应章节、或你已经改动过刚插入的文字时，保持原位不动。
 
@@ -77,7 +87,7 @@ The second line of the bar always says what will happen next. Drag the bar by it
 - 在编辑器里右键，选择「用 VoxDraft 润色并排版」；
 - 执行命令「VoxDraft: 润色并排版选中的文字」，可以在 **设置 → 快捷键** 里为它绑定快捷键。
 
-选中的内容会按整行处理：修正错别字和病句、保留原有用词和语气，按语义排版，并用加粗标出关键术语、核心结论和重要数字。润色失败时原文保持不变。
+选中的内容会按整行处理：修正错别字和病句、保留原有用词和语气，按语义排版，并用加粗和颜色标出重点（规则与录音润色相同）。润色失败时原文保持不变。
 
 ## Installation
 
@@ -126,7 +136,7 @@ See [配置](#配置) below for the list of speech-to-text and polishing provide
 - **接口地址**：每家厂商有预设地址，自建或海外节点可自行修改
 - **输出长度上限**：单次润色返回的最大 token 数，长录音被截断时调大
 - **润色风格**：正式 / 简洁 / 口语化 / 仅纠错，可在录音条或设置中切换
-- **按语义排版**：默认开启。关闭后只分段落，不加标题、列表和加粗
+- **按语义排版**：默认开启。关闭后只分段落，不加标题、列表、加粗和颜色标记
 - **结合当前笔记排版**：默认开启。把笔记的标题结构和光标位置一并交给模型，让层级接着排，并把内容归入已有的章节
 - **自定义润色指令**：追加到提示词末尾的额外要求
 
