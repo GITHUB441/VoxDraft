@@ -2,6 +2,7 @@ import {
   Notice,
   MarkdownView,
   TFile,
+  setIcon,
 } from "obsidian";
 import VoxDraftPlugin from "../main";
 import { AudioRecorder, AudioData } from "../services/audio-recorder";
@@ -46,7 +47,19 @@ interface Insertion {
   text: string;
 }
 
-type RecorderState = "idle" | "recording" | "stt" | "polishing" | "done";
+/** starting：正在等待麦克风就绪，这段时间面板被关掉的话录音作废 */
+type RecorderState =
+  | "idle"
+  | "starting"
+  | "recording"
+  | "stt"
+  | "polishing"
+  | "done";
+
+/** 鼠标移动超过这个距离（像素）才算拖动面板，否则只是点击 */
+const DRAG_THRESHOLD = 4;
+/** 面板与窗口边缘至少保持的距离 */
+const SCREEN_MARGIN = 8;
 
 /**
  * 可拖动的浮动录音条 — 类似 Windows 语音输入小浮窗
@@ -77,8 +90,12 @@ export class FloatingRecorder {
 
   // DOM
   private panelEl!: HTMLElement;
-  private micBtn!: HTMLElement;
+  private micBtn!: HTMLButtonElement;
+  private recordIconEl!: HTMLElement;
+  private recordLabelEl!: HTMLElement;
   private modeBtn!: HTMLElement;
+  private modeIconEl!: HTMLElement;
+  private modeLabelEl!: HTMLElement;
   private styleBtn!: HTMLElement;
   private statusEl!: HTMLElement;
   private durationEl!: HTMLElement;
@@ -97,10 +114,14 @@ export class FloatingRecorder {
 
   // 拖动
   private isDragging = false;
+  /** 这次按下是否真的移动过（超过阈值） */
+  private dragMoved = false;
   private dragStartX = 0;
   private dragStartY = 0;
   private panelStartX = 0;
   private panelStartY = 0;
+  private panelWidth = 0;
+  private panelHeight = 0;
 
   // 保存 bound 引用，防止 addEventListener/removeEventListener 不匹配
   private boundDragMove: (e: MouseEvent | TouchEvent) => void;
@@ -139,60 +160,112 @@ export class FloatingRecorder {
 
   // ── 面板创建 ────────────────────────────────
 
+  /** 建一个带图标和文字的按钮 */
+  private createToolButton(
+    cls: string,
+    icon: string,
+    label: string,
+    onClick: () => void
+  ): { button: HTMLElement; iconEl: HTMLElement; labelEl: HTMLElement } {
+    const button = document.createElement("button");
+    button.className = `vd-tool ${cls}`;
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+
+    const iconEl = document.createElement("span");
+    iconEl.className = "vd-tool-icon";
+    setIcon(iconEl, icon);
+    button.appendChild(iconEl);
+
+    const labelEl = document.createElement("span");
+    labelEl.className = "vd-tool-text";
+    labelEl.textContent = label;
+    button.appendChild(labelEl);
+
+    button.addEventListener("click", onClick);
+    return { button, iconEl, labelEl };
+  }
+
   private createPanel() {
     this.panelEl = document.createElement("div");
     this.panelEl.className = "vd-floating-panel";
+    this.panelEl.setAttribute("role", "toolbar");
+    this.panelEl.setAttribute("aria-label", "VoxDraft 语音录音条");
 
-    // 录音按钮
+    // 第一行：录音按钮 | 模式、风格、润色选中文字 | 关闭
+    const row = document.createElement("div");
+    row.className = "vd-floating-row";
+
+    // 录音按钮：图标、文字和计时放在一起，整块都能点
     this.micBtn = document.createElement("button");
-    this.micBtn.className = "vd-floating-mic";
-    this.micBtn.textContent = "🎤";
+    this.micBtn.className = "vd-record";
+    this.micBtn.setAttribute("type", "button");
+    this.micBtn.setAttribute("aria-label", "开始录音");
+    this.recordIconEl = document.createElement("span");
+    this.recordIconEl.className = "vd-record-icon";
+    this.micBtn.appendChild(this.recordIconEl);
+    this.recordLabelEl = document.createElement("span");
+    this.recordLabelEl.className = "vd-record-label";
+    this.micBtn.appendChild(this.recordLabelEl);
+    this.durationEl = document.createElement("span");
+    this.durationEl.className = "vd-record-time";
+    this.durationEl.textContent = "";
+    this.micBtn.appendChild(this.durationEl);
     this.micBtn.addEventListener("click", () => this.handleMicClick());
-    this.panelEl.appendChild(this.micBtn);
+    row.appendChild(this.micBtn);
 
-    // 模式切换按钮
-    this.modeBtn = document.createElement("button");
-    this.modeBtn.className = "vd-floating-mode";
-    this.modeBtn.textContent = "📝";
-    this.modeBtn.title = "插入模式：文字插入光标位置";
-    this.modeBtn.addEventListener("click", () => this.toggleMode());
-    this.panelEl.appendChild(this.modeBtn);
+    const divider = document.createElement("span");
+    divider.className = "vd-divider";
+    row.appendChild(divider);
+
+    // 模式切换按钮：插入到光标位置 / 新建笔记
+    const mode = this.createToolButton("vd-mode", "pencil", "", () =>
+      this.toggleMode()
+    );
+    this.modeBtn = mode.button;
+    this.modeIconEl = mode.iconEl;
+    this.modeLabelEl = mode.labelEl;
+    row.appendChild(this.modeBtn);
 
     // 润色风格按钮：点击在几种风格间循环切换，省去每次都进设置
-    this.styleBtn = document.createElement("button");
-    this.styleBtn.className = "vd-floating-style";
-    this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
-    this.updateStyleButton();
-    this.panelEl.appendChild(this.styleBtn);
+    const style = this.createToolButton("vd-style", "", "", () =>
+      this.cyclePolishStyle()
+    );
+    this.styleBtn = style.button;
+    style.iconEl.remove();
+    row.appendChild(this.styleBtn);
 
     // 润色选中文字按钮：对笔记里当前选中的文字润色并排版
-    const polishBtn = document.createElement("button");
-    polishBtn.className = "vd-floating-mode";
-    polishBtn.textContent = "✨";
-    polishBtn.title = "润色并排版选中的文字（先在笔记里选中一段）";
-    polishBtn.addEventListener("click", () => {
-      void polishSelection(this.plugin);
-    });
-    this.panelEl.appendChild(polishBtn);
-
-    // 状态文字
-    this.statusEl = document.createElement("span");
-    this.statusEl.className = "vd-floating-status";
-    this.statusEl.textContent = "点击录音";
-    this.panelEl.appendChild(this.statusEl);
-
-    // 时长
-    this.durationEl = document.createElement("span");
-    this.durationEl.className = "vd-floating-duration";
-    this.durationEl.textContent = "";
-    this.panelEl.appendChild(this.durationEl);
+    const polish = this.createToolButton(
+      "vd-polish",
+      "sparkles",
+      "润色选中",
+      () => {
+        void polishSelection(this.plugin);
+      }
+    );
+    polish.button.setAttribute(
+      "aria-label",
+      "润色并排版选中的文字（先在笔记里选中一段）"
+    );
+    polish.button.title = "润色并排版选中的文字（先在笔记里选中一段）";
+    row.appendChild(polish.button);
 
     // 关闭按钮
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "vd-floating-close";
-    closeBtn.textContent = "×";
-    closeBtn.addEventListener("click", () => this.close());
-    this.panelEl.appendChild(closeBtn);
+    const close = this.createToolButton("vd-close", "x", "", () =>
+      this.close()
+    );
+    close.button.setAttribute("aria-label", "关闭录音条");
+    close.button.title = "关闭";
+    row.appendChild(close.button);
+
+    this.panelEl.appendChild(row);
+
+    // 第二行：说明当前会发生什么（录音中、识别中、文字写到哪里）
+    this.statusEl = document.createElement("div");
+    this.statusEl.className = "vd-floating-hint";
+    this.panelEl.appendChild(this.statusEl);
 
     // 拖动（鼠标 + 触屏）
     this.panelEl.addEventListener("mousedown", (e) => this.onDragStart(e));
@@ -205,6 +278,10 @@ export class FloatingRecorder {
     // 恢复上次位置
     this.restorePosition();
 
+    this.updateModeButton();
+    this.updateStyleButton();
+    this.setMicLook("idle");
+
     // 追加到 body
     document.body.appendChild(this.panelEl);
   }
@@ -212,10 +289,14 @@ export class FloatingRecorder {
   // ── 显示 / 关闭 ─────────────────────────────
 
   open() {
-    // 记住当前焦点位置（用户打开浮窗前可能已经把光标放在输入框了）
-    this.savedTarget = document.activeElement as HTMLElement;
+    // 关着的时候才重置；录音过程中再点一次图标只是把面板留在原地，不打断录音
+    if (!this.panelEl.hasClass("is-open")) {
+      this.rememberFocus(document.activeElement as HTMLElement | null);
+      this.resetAll();
+    }
+    // 面板可能被拖到窗口外，或者窗口变小了：先拉回屏幕内再显示
+    this.bringIntoView();
     this.panelEl.addClass("is-open");
-    this.resetAll();
   }
 
   close() {
@@ -223,7 +304,13 @@ export class FloatingRecorder {
     if (this.state === "recording") {
       new Notice("已取消录音");
     }
-    this.cleanup();
+    if (this.state === "starting" || this.state === "recording") {
+      // 正在等麦克风或正在录音：整段录音作废，按钮和状态栏恢复原样
+      this.resetAll();
+    } else {
+      this.cleanup();
+      this.plugin.setStatusBar("🎙 待命", false);
+    }
     this.panelEl.removeClass("is-open");
   }
 
@@ -244,6 +331,22 @@ export class FloatingRecorder {
       this.recorder.cancel();
     }
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+  }
+
+  /**
+   * 记住录音文字要写到哪里
+   *
+   * 光标在输入框或编辑区里时记下它；点的是功能区图标之类不能输入的地方时，
+   * 保留之前记下的位置，这样先点进笔记再点图标也不会弄丢光标。
+   */
+  private rememberFocus(target: HTMLElement | null) {
+    if (target && isTextEntry(target)) {
+      this.savedTarget = target;
+      return;
+    }
+    if (!this.savedTarget || !isTextEntry(this.savedTarget)) {
+      this.savedTarget = target;
+    }
   }
 
   // ── 状态机 ─────────────────────────────────
@@ -267,6 +370,7 @@ export class FloatingRecorder {
       case "done":
         this.resetAll();
         break;
+      // starting / stt / polishing：等待期间按钮不响应
     }
   }
 
@@ -306,35 +410,53 @@ export class FloatingRecorder {
     } catch {
       new Notice("⚠️ 录音未能恢复，请点停止重新录制");
       this.setMicLook("interrupted");
-      this.statusEl.textContent = "录音已中断，点击停止";
+      this.statusEl.textContent = "录音已中断，点「结束」把已录下的部分转成文字";
     }
   }
 
   private async startRecording() {
     if (!this.checkConfig()) return;
+    // 上一次录音如果还占着麦克风，先放开
+    if (this.recorder.state !== "inactive") {
+      this.recorder.cancel();
+    }
+
+    this.state = "starting";
+    this.setMicLook("busy");
+    this.micBtn.setAttribute("aria-label", "正在打开麦克风");
+    this.statusEl.textContent = "正在打开麦克风…";
 
     try {
       await this.recorder.start();
-      this.state = "recording";
-      this.recordStartTime = Date.now();
-      this.micBtn.textContent = "⏹";
-      this.setMicLook("recording");
-      this.statusEl.textContent = "录音中... 点击停止";
-      this.plugin.setStatusBar("🎙 录音中...", true);
-
-      document.addEventListener("visibilitychange", this.onVisibilityChange);
-      this.startDurationTimer();
     } catch (err) {
-      new Notice(`无法启动麦克风: ${err}`);
+      new Notice(`无法启动麦克风: ${err instanceof Error ? err.message : err}`);
+      this.resetAll();
+      return;
     }
+
+    // 等麦克风就绪的这段时间里面板被关掉了：这次录音作废
+    if (this.state !== "starting") {
+      this.recorder.cancel();
+      return;
+    }
+
+    this.state = "recording";
+    this.recordStartTime = Date.now();
+    this.setMicLook("recording");
+    this.micBtn.setAttribute("aria-label", "停止录音");
+    this.statusEl.textContent = "正在录音，再点一次结束";
+    this.plugin.setStatusBar("🎙 录音中...", true);
+
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.startDurationTimer();
   }
 
   private async stopRecording() {
     this.state = "stt";
-    this.micBtn.textContent = "⏳";
     this.setMicLook("busy");
-    this.micBtn.setAttr("disabled", "true");
-    this.statusEl.textContent = "识别中...";
+    this.micBtn.disabled = true;
+    this.micBtn.setAttribute("aria-label", "正在识别");
+    this.statusEl.textContent = "正在把录音转成文字…";
     this.cleanupDurationTimer();
 
     let audioData: AudioData;
@@ -539,9 +661,35 @@ export class FloatingRecorder {
         ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText }
         : null;
     this.state = "polishing";
+    this.plugin.setStatusBar("✨ 润色中...", false);
     new Notice("⏳ 润色中...");
 
     try {
+      await this.polishAndWrite(rawText, noteFile, insertion, markdown, needTitle, context);
+    } catch (err) {
+      // 润色失败：告诉用户具体原因，识别出的原文已经插入，不影响使用
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error("润色失败:", reason);
+      new Notice(`润色未完成，已保留识别原文：${reason}`, 6000);
+    } finally {
+      // 润色期间用户已经开始下一段录音时，状态栏归录音流程管，这里不动
+      const now = this.state as RecorderState;
+      if (now !== "recording" && now !== "starting") {
+        this.plugin.setStatusBar("🎙 待命", false);
+      }
+    }
+  }
+
+  /** 请求润色并把结果写回笔记或编辑器 */
+  private async polishAndWrite(
+    rawText: string,
+    noteFile: TFile | null,
+    insertion: Insertion | null,
+    markdown: boolean,
+    needTitle: boolean,
+    context: string | null
+  ): Promise<void> {
+    {
       const result = await polishText(
         this.plugin.settings,
         rawText,
@@ -616,11 +764,6 @@ export class FloatingRecorder {
 
       // 3️⃣ 真的找不到原文了 → 把润色结果放剪贴板，不动笔记
       await this.copyPolishedToClipboard(result.polished);
-    } catch (err) {
-      // 润色失败：告诉用户具体原因，识别出的原文已经插入，不影响使用
-      const reason = err instanceof Error ? err.message : String(err);
-      console.error("润色失败:", reason);
-      new Notice(`润色未完成，已保留识别原文：${reason}`, 6000);
     }
   }
 
@@ -687,8 +830,14 @@ export class FloatingRecorder {
       return;
     }
 
-    // contentEditable（含 CodeMirror）
-    if ((target as HTMLElement).isContentEditable) {
+    const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
+    // 光标在当前笔记里，或者点的是不能输入的地方（如功能区图标）而当前开着笔记：都写进这篇笔记
+    const inMarkdownView =
+      !!view &&
+      (this.isInsideView(view!, target) || !isTextEntry(target));
+
+    // 其他可编辑区域（非 Obsidian 编辑器的 contentEditable）
+    if ((target as HTMLElement).isContentEditable && !inMarkdownView) {
       const sel = window.getSelection();
       if (sel) {
         target.focus();
@@ -714,10 +863,10 @@ export class FloatingRecorder {
       return;
     }
 
-    // Obsidian Markdown 编辑器
-    const view = this.plugin.app.workspace.getActiveViewOfType(MarkdownView);
-    if (view) {
-      const editor = view.editor;
+    // Obsidian Markdown 编辑器：只要光标在当前笔记里就走编辑器接口，
+    // 这样文字进入文档的撤销记录，也能记下位置供后台润色替换
+    if (inMarkdownView) {
+      const editor = view!.editor;
       // 记下插入前位置
       const cursor = editor.getCursor();
       // 光标不在行首时先空一行，让语音内容成为独立的段落，而不是接在上一行末尾
@@ -736,6 +885,15 @@ export class FloatingRecorder {
 
     new Notice("❌ 找不到可插入的位置，请把光标放在输入框中再试");
     this.close();
+  }
+
+  /** 目标元素是否在当前这篇笔记的界面里 */
+  private isInsideView(view: MarkdownView, target: HTMLElement): boolean {
+    try {
+      return !!view.containerEl && view.containerEl.contains(target);
+    } catch {
+      return false;
+    }
   }
 
   /** 笔记模式：创建新笔记（含润色文字 + 录音音频），不会删除任何已有文件 */
@@ -829,16 +987,22 @@ export class FloatingRecorder {
   /** 让模式按钮显示当前模式 */
   private updateModeButton() {
     if (this.mode === "note") {
-      this.modeBtn.textContent = "🎵";
+      setIcon(this.modeIconEl, "file-text");
+      this.modeLabelEl.textContent = "笔记";
       this.modeBtn.title = "笔记模式：新建 .md 笔记并保存录音（点击切换为插入模式）";
+      this.modeBtn.setAttribute("aria-label", this.modeBtn.title);
     } else {
-      this.modeBtn.textContent = "📝";
+      setIcon(this.modeIconEl, "pencil");
+      this.modeLabelEl.textContent = "插入";
       this.modeBtn.title = "插入模式：文字放到光标位置（点击切换为笔记模式）";
+      this.modeBtn.setAttribute("aria-label", this.modeBtn.title);
     }
   }
 
   private idleStatusText(): string {
-    return this.mode === "note" ? "笔记模式：新建 .md 笔记" : "点击录音";
+    return this.mode === "note"
+      ? "录音会转成文字，润色后存成一篇新笔记，并保留录音"
+      : "录音会转成文字，润色后写到光标所在的位置";
   }
 
   // ── 配置检查 ────────────────────────────────
@@ -863,23 +1027,24 @@ export class FloatingRecorder {
     const label = this.polishStyleLabel(style);
     this.styleBtn.textContent = label;
     this.styleBtn.title = `润色风格：${label}（点击切换）`;
+    this.styleBtn.setAttribute("aria-label", this.styleBtn.title);
   }
 
   private checkConfig(): boolean {
     const s = this.plugin.settings;
     if (!s) {
+      this.statusEl.textContent = "插件设置尚未加载完成，请稍后再试";
       new Notice("插件设置尚未加载完成，请稍后重试");
-      this.close();
       return false;
     }
     if (!isSTTConfigReady(s)) {
+      this.statusEl.textContent = "还没有配置语音识别服务，请到设置里填写";
       new Notice(getSTTConfigHint(s));
-      this.close();
       return false;
     }
     if (!isLLMConfigReady(s)) {
+      this.statusEl.textContent = "还没有配置润色用的模型，请到设置里填写";
       new Notice(getLLMConfigHint(s));
-      this.close();
       return false;
     }
     return true;
@@ -895,64 +1060,144 @@ export class FloatingRecorder {
     return "touches" in e ? e.touches[0].clientY : e.clientY;
   }
 
+  /** 按下的是不是按钮（按钮上的点击有各自的作用，不当作拖动） */
+  private isOnButton(target: EventTarget | null): boolean {
+    const el = target as HTMLElement | null;
+    if (!el || typeof el.closest !== "function") {
+      return el?.tagName === "BUTTON";
+    }
+    return el.closest("button") !== null;
+  }
+
   private onDragStart(e: MouseEvent | TouchEvent) {
-    if ((e.target as HTMLElement).tagName === "BUTTON") return;
+    if (this.isOnButton(e.target)) return;
     if ("touches" in e) e.preventDefault();
+    // 只是先记下起点；移动超过阈值才真正开始拖动（见 onDragMove）
     this.isDragging = true;
+    this.dragMoved = false;
     this.dragStartX = this.clientX(e);
     this.dragStartY = this.clientY(e);
-    this.panelStartX = this.panelEl.offsetLeft;
-    this.panelStartY = this.panelEl.offsetTop;
-    // 拖动后改为按 left/top 定位（见样式表 .vd-floating-panel.is-positioned）
-    this.panelEl.addClass("is-dragging", "is-positioned");
+    const rect = this.panelEl.getBoundingClientRect();
+    this.panelStartX = rect.left;
+    this.panelStartY = rect.top;
+    this.panelWidth = rect.width;
+    this.panelHeight = rect.height;
   }
 
   private onDragMove(e: MouseEvent | TouchEvent) {
     if (!this.isDragging) return;
-    if ("touches" in e) e.preventDefault();
     const dx = this.clientX(e) - this.dragStartX;
     const dy = this.clientY(e) - this.dragStartY;
-    this.panelEl.style.left = `${this.panelStartX + dx}px`;
-    this.panelEl.style.top = `${this.panelStartY + dy}px`;
+    if (!this.dragMoved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
+      this.dragMoved = true;
+      // 从这一刻起改为按 left/top 定位（见样式表 .vd-floating-panel.is-positioned）
+      this.panelEl.addClass("is-dragging", "is-positioned");
+    }
+    if ("touches" in e) e.preventDefault();
+    const pos = this.clampToScreen(
+      this.panelStartX + dx,
+      this.panelStartY + dy,
+      this.panelWidth,
+      this.panelHeight
+    );
+    this.panelEl.style.left = `${pos.left}px`;
+    this.panelEl.style.top = `${pos.top}px`;
   }
 
   private onDragEnd() {
     if (!this.isDragging) return;
     this.isDragging = false;
     this.panelEl.removeClass("is-dragging");
+    // 没有真正移动过：位置不变，也没有东西要保存
+    if (!this.dragMoved) return;
     try {
       localStorage.setItem(
         FloatingRecorder.POSITION_KEY,
         JSON.stringify({
-          left: this.panelEl.style.left,
-          top: this.panelEl.style.top,
+          left: Math.round(this.panelEl.getBoundingClientRect().left),
+          top: Math.round(this.panelEl.getBoundingClientRect().top),
         })
       );
     } catch {}
   }
 
-  /** 恢复上次拖到的位置；没有记录时停在右下角（样式表里的默认定位） */
+  /** 把左上角坐标限制在窗口范围内，保证面板始终有一大部分留在屏幕里 */
+  private clampToScreen(
+    left: number,
+    top: number,
+    width: number,
+    height: number
+  ): { left: number; top: number } {
+    const vw = viewportWidth();
+    const vh = viewportHeight();
+    if (!Number.isFinite(vw) || !Number.isFinite(vh)) {
+      return { left, top };
+    }
+    // 面板比窗口还大时，保证左上角可见即可
+    const maxLeft = Math.max(SCREEN_MARGIN, vw - width - SCREEN_MARGIN);
+    const maxTop = Math.max(SCREEN_MARGIN, vh - height - SCREEN_MARGIN);
+    return {
+      left: Math.min(Math.max(left, SCREEN_MARGIN), maxLeft),
+      top: Math.min(Math.max(top, SCREEN_MARGIN), maxTop),
+    };
+  }
+
+  /** 面板被拖出屏幕或窗口变小时，把它拉回可见范围；坐标无效则回到默认角落 */
+  private bringIntoView() {
+    if (!this.panelEl.hasClass("is-positioned")) return;
+    const left = parseFloat(this.panelEl.style.left);
+    const top = parseFloat(this.panelEl.style.top);
+    if (!Number.isFinite(left) || !Number.isFinite(top)) {
+      // 没有有效坐标却处于按坐标定位的状态：去掉这个状态，回到样式表里的默认位置
+      this.panelEl.removeClass("is-positioned");
+      this.panelEl.style.left = "";
+      this.panelEl.style.top = "";
+      return;
+    }
+    const rect = this.panelEl.getBoundingClientRect();
+    const pos = this.clampToScreen(left, top, rect.width, rect.height);
+    this.panelEl.style.left = `${pos.left}px`;
+    this.panelEl.style.top = `${pos.top}px`;
+  }
+
+  /** 恢复上次拖到的位置；没有有效记录时停在右下角（样式表里的默认定位） */
   private restorePosition() {
     try {
       const saved = localStorage.getItem(FloatingRecorder.POSITION_KEY);
-      if (saved) {
-        const pos = JSON.parse(saved);
-        if (pos.left && pos.top) {
-          this.panelEl.style.left = pos.left;
-          this.panelEl.style.top = pos.top;
-          this.panelEl.addClass("is-positioned");
-          return;
-        }
-      }
+      if (!saved) return;
+      const pos = JSON.parse(saved);
+      const left = toPixels(pos?.left);
+      const top = toPixels(pos?.top);
+      if (left === null || top === null) return;
+      this.panelEl.style.left = `${left}px`;
+      this.panelEl.style.top = `${top}px`;
+      this.panelEl.addClass("is-positioned");
     } catch {}
   }
 
-  /** 切换录音按钮的外观：idle / recording（录音中）/ busy（识别或润色中）/ interrupted（录音中断） */
+  /**
+   * 切换录音按钮的外观
+   *
+   * idle（可以录音）/ recording（录音中）/ busy（等待麦克风或识别中）/ interrupted（录音中断）
+   */
   private setMicLook(look: "idle" | "recording" | "busy" | "interrupted") {
     this.micBtn.removeClass("is-recording", "is-busy", "is-interrupted");
     if (look !== "idle") {
       this.micBtn.addClass(`is-${look}`);
     }
+    setIcon(
+      this.recordIconEl,
+      look === "recording" ? "square" : look === "idle" ? "mic" : "loader"
+    );
+    this.recordLabelEl.textContent =
+      look === "idle"
+        ? "录音"
+        : look === "recording"
+          ? "结束"
+          : look === "busy"
+            ? "识别中"
+            : "已中断";
   }
 
   // ── 计时器 ─────────────────────────────────
@@ -979,13 +1224,48 @@ export class FloatingRecorder {
   private resetAll() {
     this.state = "idle";
     this.createdNote = null;
-    this.micBtn.textContent = "🎤";
+    // 录音还在进行时被重置：松开麦克风，否则下次录音会打不开
+    if (this.recorder.state !== "inactive") {
+      this.recorder.cancel();
+    }
     this.setMicLook("idle");
     this.micBtn.removeAttribute("disabled");
+    this.micBtn.setAttribute("aria-label", "开始录音");
     this.durationEl.textContent = "";
     this.cleanupDurationTimer();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.plugin.setStatusBar("🎙 待命", false);
     this.statusEl.textContent = this.idleStatusText();
   }
+}
+
+/** 这个元素能不能输入文字 */
+function isTextEntry(target: HTMLElement): boolean {
+  if (!target) return false;
+  if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return true;
+  return !!target.isContentEditable;
+}
+
+/** 把保存下来的坐标换成像素数；不是有效数字时返回 null */
+function toPixels(value: unknown): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+
+function viewportWidth(): number {
+  return typeof window !== "undefined" && window.innerWidth
+    ? window.innerWidth
+    : Number.NaN;
+}
+
+function viewportHeight(): number {
+  return typeof window !== "undefined" && window.innerHeight
+    ? window.innerHeight
+    : Number.NaN;
 }

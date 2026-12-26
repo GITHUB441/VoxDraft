@@ -1,6 +1,6 @@
 {
   "name": "voxdraft",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Record your voice, transcribe it, polish the text with the AI model of your choice, and insert it at your cursor or into a new note.",
   "main": "main.js",
   "scripts": {

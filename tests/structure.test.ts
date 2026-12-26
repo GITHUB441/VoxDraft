@@ -212,40 +212,73 @@ class FakeEditor {
 async function recorderFor(): Promise<{ recorder: any; plugin: any }> {
   const { FloatingRecorder } = await import("../src/ui/floating-recorder");
   const { normalizeSettings } = await import("../src/settings");
-  const makeEl = (): any => ({
-    style: {},
-    textContent: "",
-    className: "",
-    addEventListener() {},
-    removeEventListener() {},
-    appendChild(child: any) {
-      return child;
-    },
-    addClass() {},
-    removeClass() {},
-    remove() {},
-    setAttribute() {},
-    removeAttribute() {},
-    setAttr() {},
-    contains() {
-      return false;
-    },
-  });
+  const makeEl = (rect = { left: 600, top: 500, width: 300, height: 60 }): any => {
+    const classes = new Set<string>();
+    return {
+      style: {},
+      textContent: "",
+      className: "",
+      tagName: "DIV",
+      rect,
+      addEventListener() {},
+      removeEventListener() {},
+      appendChild(child: any) {
+        return child;
+      },
+      addClass(...names: string[]) {
+        names.forEach((n) => classes.add(n));
+      },
+      removeClass(...names: string[]) {
+        names.forEach((n) => classes.delete(n));
+      },
+      hasClass(name: string) {
+        return classes.has(name);
+      },
+      remove() {},
+      setAttribute() {},
+      removeAttribute() {},
+      setAttr() {},
+      contains() {
+        return false;
+      },
+      closest() {
+        return null;
+      },
+      getBoundingClientRect() {
+        return rect;
+      },
+    };
+  };
+  // 第一个创建出来的元素就是面板本身
+  let panelEl: any = null;
   (globalThis as any).document = {
-    createElement: () => makeEl(),
+    createElement: () => {
+      const el = makeEl();
+      if (!panelEl) panelEl = el;
+      return el;
+    },
     addEventListener() {},
     removeEventListener() {},
     body: { appendChild() {} },
     activeElement: null,
   };
-  (globalThis as any).localStorage = { getItem: () => null, setItem() {} };
+  const store: Record<string, string> = {};
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => store[k] ?? null,
+    setItem: (k: string, v: string) => {
+      store[k] = v;
+    },
+  };
+  const statusCalls: string[] = [];
   const plugin: any = {
     settings: normalizeSettings({}),
     saveSettings: async () => {},
-    setStatusBar() {},
+    setStatusBar(text: string) {
+      statusCalls.push(text);
+    },
     app: {},
   };
-  return { recorder: new FloatingRecorder(plugin), plugin };
+  return { recorder: new FloatingRecorder(plugin), plugin, panelEl, statusCalls, store };
 }
 
 /** 原文「原文」被插在笔记末尾（软件维护一节里）时的位置记录 */
@@ -400,5 +433,121 @@ structureTests.push([
     stub.handler = async () => ({ status: 500, json: {} });
     assert.equal(await polishSelection(plugin), true);
     assert.equal(editor.text, "原文");
+  },
+]);
+
+/** 让假面板的位置跟随写入的坐标，模拟浏览器对 left / top 的排版 */
+function followStyle(panelEl: any, width = 300, height = 60): void {
+  panelEl.getBoundingClientRect = () => ({
+    left: parseFloat(panelEl.style.left) || 100,
+    top: parseFloat(panelEl.style.top) || 100,
+    width,
+    height,
+  });
+}
+
+structureTests.push([
+  "录音条：点面板空白处不会改变位置，拖动超过几像素才移动",
+  async () => {
+    const { recorder, panelEl, store } = await recorderFor();
+    followStyle(panelEl);
+    (globalThis as any).window = { innerWidth: 800, innerHeight: 600 };
+    const hint = { tagName: "DIV", closest: () => null };
+
+    // 按下后只动了 2 像素：算点击，面板位置不变，也不记录位置
+    recorder.onDragStart({ target: hint, clientX: 100, clientY: 100 });
+    recorder.onDragMove({ clientX: 102, clientY: 101 });
+    recorder.onDragEnd();
+    assert.equal(panelEl.hasClass("is-positioned"), false);
+    assert.equal(panelEl.style.left, undefined);
+    assert.equal(store["vd-floating-pos"], undefined);
+
+    // 移动 50 像素：开始拖动，并留在窗口范围内
+    recorder.onDragStart({ target: hint, clientX: 100, clientY: 100 });
+    recorder.onDragMove({ clientX: 150, clientY: 130 });
+    recorder.onDragEnd();
+    assert.equal(panelEl.hasClass("is-positioned"), true);
+    assert.equal(panelEl.style.left, "150px");
+    assert.equal(panelEl.style.top, "130px");
+    assert.deepEqual(JSON.parse(store["vd-floating-pos"]), { left: 150, top: 130 });
+
+    // 往右下角拖出屏幕：停在窗口边缘
+    recorder.onDragStart({ target: hint, clientX: 0, clientY: 0 });
+    recorder.onDragMove({ clientX: 2000, clientY: 2000 });
+    recorder.onDragEnd();
+    assert.equal(panelEl.style.left, "492px");
+    assert.equal(panelEl.style.top, "532px");
+
+    delete (globalThis as any).window;
+  },
+]);
+
+structureTests.push([
+  "录音条：重新打开时把屏幕外的面板拉回来；没有有效坐标时回到默认位置",
+  async () => {
+    const { recorder, panelEl } = await recorderFor();
+    followStyle(panelEl);
+    (globalThis as any).window = { innerWidth: 800, innerHeight: 600 };
+
+    // 旧版本留下的状态：切到了按坐标定位，却没有坐标
+    panelEl.addClass("is-positioned");
+    recorder.open();
+    assert.equal(panelEl.hasClass("is-positioned"), false);
+    assert.equal(panelEl.hasClass("is-open"), true);
+
+    // 窗口缩小后面板落在窗口外
+    panelEl.addClass("is-positioned");
+    panelEl.style.left = "5000px";
+    panelEl.style.top = "2000px";
+    recorder.open();
+    assert.equal(panelEl.style.left, "492px");
+    assert.equal(panelEl.style.top, "532px");
+
+    delete (globalThis as any).window;
+  },
+]);
+
+structureTests.push([
+  "录音条：关闭正在录音的面板时放开麦克风，状态栏不再停留在录音中",
+  async () => {
+    const { recorder, plugin, statusCalls } = await recorderFor();
+    let cancelled = 0;
+    recorder.recorder = { state: "recording", cancel: () => void cancelled++ };
+
+    // 面板开着、正在录音，用户点了关闭
+    recorder.panelEl.addClass("is-open");
+    recorder.state = "recording";
+    recorder.close();
+
+    assert.equal(cancelled, 1);
+    assert.equal(recorder.state, "idle");
+    assert.equal(statusCalls.at(-1), "🎙 待命");
+    assert.equal(plugin.settings.recorderMode, "insert");
+  },
+]);
+
+structureTests.push([
+  "录音条：等待麦克风时面板被关闭，麦克风就绪后立即释放",
+  async () => {
+    const { recorder, statusCalls } = await recorderFor();
+    let cancelled = 0;
+    let ready!: () => void;
+    recorder.checkConfig = () => true;
+    recorder.recorder = {
+      state: "inactive",
+      start: () => new Promise<void>((resolve) => (ready = resolve)),
+      cancel: () => void cancelled++,
+    };
+
+    recorder.open();
+    const starting = recorder.startRecording();
+    assert.equal(recorder.state, "starting");
+    recorder.close();
+    ready();
+    await starting;
+
+    assert.equal(cancelled, 1);
+    assert.equal(recorder.state, "idle");
+    assert.equal(statusCalls.at(-1), "🎙 待命");
   },
 ]);

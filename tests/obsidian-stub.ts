@@ -32,6 +32,8 @@ export class PluginSettingTab {}
 export class Setting {}
 export class MarkdownView {}
 export function addIcon(): void {}
+/** 真实的 setIcon 会往元素里写入图标；测试里不关心图标内容 */
+export function setIcon(): void {}
 
 /** 与 Obsidian 的 normalizePath 行为一致的最小实现 */
 export function normalizePath(path: string): string {

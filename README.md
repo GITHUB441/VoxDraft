@@ -41,27 +41,29 @@ Polished text is laid out as Markdown according to its meaning: sub-headings for
 
 When inserting into an existing note, the note's heading outline and the cursor position are handed to the model as well, so sub-headings continue the note's own hierarchy, and text that clearly belongs to an existing section is placed at the end of that section (a notice tells you where it went).
 
-To polish text you have already written, select it and run **VoxDraft: Polish and format selection** (also available from the editor's right-click menu and the ✨ button on the floating bar). The selection is polished, formatted by meaning, and its key terms are marked in bold.
+To polish text you have already written, select it and run **VoxDraft: Polish and format selection** (also available from the editor's right-click menu and the **润色选中** button on the floating bar). The selection is polished, formatted by meaning, and its key terms are marked in bold.
 
 | Button | Purpose |
 |--------|---------|
-| 🎤 / ⏹ | Start / stop recording |
-| 📝 / 🎵 | Switch between insert mode and note mode |
+| 录音 / 结束 | Start / stop recording; the elapsed time is shown while recording |
+| 插入 / 笔记 | Switch between insert mode and note mode |
 | 正式 / 简洁 / 口语化 / 仅纠错 | Cycle through polish styles; the choice is saved as the new default |
-| ✨ | Polish, format and highlight the text currently selected in the note |
+| 润色选中 | Polish, format and highlight the text currently selected in the note |
+
+The second line of the bar always says what will happen next. Drag the bar by its background; a plain click on it does nothing, and the bar is kept inside the window.
 
 ## 使用
 
 1. 打开 **设置 → VoxDraft**，配置语音识别服务商和润色模型。
 2. 点击左侧功能区的图标打开浮动录音条。
-3. 点击 🎤 开始录音，点击 ⏹ 结束。
+3. 点击「录音」开始录音，点击「结束」结束。
 
 识别出的原文会先写入，随后在后台被替换为润色结果。如果原文已经找不到（比如中途被手动改过），润色结果会改为复制到剪贴板。
 
 两种模式的区别：
 
-- **插入模式（📝）**：文字写到光标位置，不会新建文件。要把一段话录进已有的笔记时用这个。
-- **笔记模式（🎵）**：每次录音新建一篇 `.md` 笔记并保存录音，存放在「笔记存放文件夹」下。想单独成篇时点录音条上的按钮切到这个模式，选择会被记住。
+- **插入模式**：文字写到光标位置，不会新建文件。要把一段话录进已有的笔记时用这个。
+- **笔记模式**：每次录音新建一篇 `.md` 笔记并保存录音，存放在「笔记存放文件夹」下。想单独成篇时点录音条上的「插入」切到这个模式，选择会被记住。
 
 润色结果会按语义排成 Markdown：讲了几个主题就分几个小标题，并列的要点和步骤写成列表，关键术语和结论加粗。笔记模式下正文第一行是概括整段内容的标题。「仅纠错」风格只改错字，不排版。
 
@@ -71,7 +73,7 @@ To polish text you have already written, select it and run **VoxDraft: Polish an
 
 在笔记里选中一段文字，然后用下面任意一种方式：
 
-- 点击浮动录音条上的 ✨；
+- 点击浮动录音条上的「润色选中」；
 - 在编辑器里右键，选择「用 VoxDraft 润色并排版」；
 - 执行命令「VoxDraft: 润色并排版选中的文字」，可以在 **设置 → 快捷键** 里为它绑定快捷键。
 

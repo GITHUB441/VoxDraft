@@ -1339,6 +1339,8 @@ async function copyToClipboard(text) {
 }
 
 // src/ui/floating-recorder.ts
+var DRAG_THRESHOLD = 4;
+var SCREEN_MARGIN = 8;
 var _FloatingRecorder = class _FloatingRecorder {
   constructor(plugin) {
     this.state = "idle";
@@ -1361,10 +1363,14 @@ var _FloatingRecorder = class _FloatingRecorder {
     this.insertedRaw = "";
     // 拖动
     this.isDragging = false;
+    /** 这次按下是否真的移动过（超过阈值） */
+    this.dragMoved = false;
     this.dragStartX = 0;
     this.dragStartY = 0;
     this.panelStartX = 0;
     this.panelStartY = 0;
+    this.panelWidth = 0;
+    this.panelHeight = 0;
     // 计时
     this.durationTimer = null;
     this.recordStartTime = 0;
@@ -1392,46 +1398,96 @@ var _FloatingRecorder = class _FloatingRecorder {
     document.addEventListener("focusin", this.boundFocusIn);
   }
   // ── 面板创建 ────────────────────────────────
+  /** 建一个带图标和文字的按钮 */
+  createToolButton(cls, icon, label, onClick) {
+    const button = document.createElement("button");
+    button.className = `vd-tool ${cls}`;
+    button.setAttribute("type", "button");
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    const iconEl = document.createElement("span");
+    iconEl.className = "vd-tool-icon";
+    (0, import_obsidian7.setIcon)(iconEl, icon);
+    button.appendChild(iconEl);
+    const labelEl = document.createElement("span");
+    labelEl.className = "vd-tool-text";
+    labelEl.textContent = label;
+    button.appendChild(labelEl);
+    button.addEventListener("click", onClick);
+    return { button, iconEl, labelEl };
+  }
   createPanel() {
     this.panelEl = document.createElement("div");
     this.panelEl.className = "vd-floating-panel";
+    this.panelEl.setAttribute("role", "toolbar");
+    this.panelEl.setAttribute("aria-label", "VoxDraft \u8BED\u97F3\u5F55\u97F3\u6761");
+    const row = document.createElement("div");
+    row.className = "vd-floating-row";
     this.micBtn = document.createElement("button");
-    this.micBtn.className = "vd-floating-mic";
-    this.micBtn.textContent = "\u{1F3A4}";
-    this.micBtn.addEventListener("click", () => this.handleMicClick());
-    this.panelEl.appendChild(this.micBtn);
-    this.modeBtn = document.createElement("button");
-    this.modeBtn.className = "vd-floating-mode";
-    this.modeBtn.textContent = "\u{1F4DD}";
-    this.modeBtn.title = "\u63D2\u5165\u6A21\u5F0F\uFF1A\u6587\u5B57\u63D2\u5165\u5149\u6807\u4F4D\u7F6E";
-    this.modeBtn.addEventListener("click", () => this.toggleMode());
-    this.panelEl.appendChild(this.modeBtn);
-    this.styleBtn = document.createElement("button");
-    this.styleBtn.className = "vd-floating-style";
-    this.styleBtn.addEventListener("click", () => this.cyclePolishStyle());
-    this.updateStyleButton();
-    this.panelEl.appendChild(this.styleBtn);
-    const polishBtn = document.createElement("button");
-    polishBtn.className = "vd-floating-mode";
-    polishBtn.textContent = "\u2728";
-    polishBtn.title = "\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57\uFF08\u5148\u5728\u7B14\u8BB0\u91CC\u9009\u4E2D\u4E00\u6BB5\uFF09";
-    polishBtn.addEventListener("click", () => {
-      void polishSelection(this.plugin);
-    });
-    this.panelEl.appendChild(polishBtn);
-    this.statusEl = document.createElement("span");
-    this.statusEl.className = "vd-floating-status";
-    this.statusEl.textContent = "\u70B9\u51FB\u5F55\u97F3";
-    this.panelEl.appendChild(this.statusEl);
+    this.micBtn.className = "vd-record";
+    this.micBtn.setAttribute("type", "button");
+    this.micBtn.setAttribute("aria-label", "\u5F00\u59CB\u5F55\u97F3");
+    this.recordIconEl = document.createElement("span");
+    this.recordIconEl.className = "vd-record-icon";
+    this.micBtn.appendChild(this.recordIconEl);
+    this.recordLabelEl = document.createElement("span");
+    this.recordLabelEl.className = "vd-record-label";
+    this.micBtn.appendChild(this.recordLabelEl);
     this.durationEl = document.createElement("span");
-    this.durationEl.className = "vd-floating-duration";
+    this.durationEl.className = "vd-record-time";
     this.durationEl.textContent = "";
-    this.panelEl.appendChild(this.durationEl);
-    const closeBtn = document.createElement("button");
-    closeBtn.className = "vd-floating-close";
-    closeBtn.textContent = "\xD7";
-    closeBtn.addEventListener("click", () => this.close());
-    this.panelEl.appendChild(closeBtn);
+    this.micBtn.appendChild(this.durationEl);
+    this.micBtn.addEventListener("click", () => this.handleMicClick());
+    row.appendChild(this.micBtn);
+    const divider = document.createElement("span");
+    divider.className = "vd-divider";
+    row.appendChild(divider);
+    const mode = this.createToolButton(
+      "vd-mode",
+      "pencil",
+      "",
+      () => this.toggleMode()
+    );
+    this.modeBtn = mode.button;
+    this.modeIconEl = mode.iconEl;
+    this.modeLabelEl = mode.labelEl;
+    row.appendChild(this.modeBtn);
+    const style = this.createToolButton(
+      "vd-style",
+      "",
+      "",
+      () => this.cyclePolishStyle()
+    );
+    this.styleBtn = style.button;
+    style.iconEl.remove();
+    row.appendChild(this.styleBtn);
+    const polish = this.createToolButton(
+      "vd-polish",
+      "sparkles",
+      "\u6DA6\u8272\u9009\u4E2D",
+      () => {
+        void polishSelection(this.plugin);
+      }
+    );
+    polish.button.setAttribute(
+      "aria-label",
+      "\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57\uFF08\u5148\u5728\u7B14\u8BB0\u91CC\u9009\u4E2D\u4E00\u6BB5\uFF09"
+    );
+    polish.button.title = "\u6DA6\u8272\u5E76\u6392\u7248\u9009\u4E2D\u7684\u6587\u5B57\uFF08\u5148\u5728\u7B14\u8BB0\u91CC\u9009\u4E2D\u4E00\u6BB5\uFF09";
+    row.appendChild(polish.button);
+    const close = this.createToolButton(
+      "vd-close",
+      "x",
+      "",
+      () => this.close()
+    );
+    close.button.setAttribute("aria-label", "\u5173\u95ED\u5F55\u97F3\u6761");
+    close.button.title = "\u5173\u95ED";
+    row.appendChild(close.button);
+    this.panelEl.appendChild(row);
+    this.statusEl = document.createElement("div");
+    this.statusEl.className = "vd-floating-hint";
+    this.panelEl.appendChild(this.statusEl);
     this.panelEl.addEventListener("mousedown", (e) => this.onDragStart(e));
     this.panelEl.addEventListener("touchstart", (e) => this.onDragStart(e), { passive: false });
     document.addEventListener("mousemove", this.boundDragMove);
@@ -1439,19 +1495,30 @@ var _FloatingRecorder = class _FloatingRecorder {
     document.addEventListener("mouseup", this.boundDragEnd);
     document.addEventListener("touchend", this.boundDragEnd);
     this.restorePosition();
+    this.updateModeButton();
+    this.updateStyleButton();
+    this.setMicLook("idle");
     document.body.appendChild(this.panelEl);
   }
   // ── 显示 / 关闭 ─────────────────────────────
   open() {
-    this.savedTarget = document.activeElement;
+    if (!this.panelEl.hasClass("is-open")) {
+      this.rememberFocus(document.activeElement);
+      this.resetAll();
+    }
+    this.bringIntoView();
     this.panelEl.addClass("is-open");
-    this.resetAll();
   }
   close() {
     if (this.state === "recording") {
       new import_obsidian7.Notice("\u5DF2\u53D6\u6D88\u5F55\u97F3");
     }
-    this.cleanup();
+    if (this.state === "starting" || this.state === "recording") {
+      this.resetAll();
+    } else {
+      this.cleanup();
+      this.plugin.setStatusBar("\u{1F399} \u5F85\u547D", false);
+    }
     this.panelEl.removeClass("is-open");
   }
   /** 完全销毁（插件卸载时调用） */
@@ -1470,6 +1537,21 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.recorder.cancel();
     }
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
+  }
+  /**
+   * 记住录音文字要写到哪里
+   *
+   * 光标在输入框或编辑区里时记下它；点的是功能区图标之类不能输入的地方时，
+   * 保留之前记下的位置，这样先点进笔记再点图标也不会弄丢光标。
+   */
+  rememberFocus(target) {
+    if (target && isTextEntry(target)) {
+      this.savedTarget = target;
+      return;
+    }
+    if (!this.savedTarget || !isTextEntry(this.savedTarget)) {
+      this.savedTarget = target;
+    }
   }
   // ── 状态机 ─────────────────────────────────
   async handleMicClick() {
@@ -1514,32 +1596,45 @@ var _FloatingRecorder = class _FloatingRecorder {
     } catch (e) {
       new import_obsidian7.Notice("\u26A0\uFE0F \u5F55\u97F3\u672A\u80FD\u6062\u590D\uFF0C\u8BF7\u70B9\u505C\u6B62\u91CD\u65B0\u5F55\u5236");
       this.setMicLook("interrupted");
-      this.statusEl.textContent = "\u5F55\u97F3\u5DF2\u4E2D\u65AD\uFF0C\u70B9\u51FB\u505C\u6B62";
+      this.statusEl.textContent = "\u5F55\u97F3\u5DF2\u4E2D\u65AD\uFF0C\u70B9\u300C\u7ED3\u675F\u300D\u628A\u5DF2\u5F55\u4E0B\u7684\u90E8\u5206\u8F6C\u6210\u6587\u5B57";
     }
   }
   async startRecording() {
     if (!this.checkConfig())
       return;
+    if (this.recorder.state !== "inactive") {
+      this.recorder.cancel();
+    }
+    this.state = "starting";
+    this.setMicLook("busy");
+    this.micBtn.setAttribute("aria-label", "\u6B63\u5728\u6253\u5F00\u9EA6\u514B\u98CE");
+    this.statusEl.textContent = "\u6B63\u5728\u6253\u5F00\u9EA6\u514B\u98CE\u2026";
     try {
       await this.recorder.start();
-      this.state = "recording";
-      this.recordStartTime = Date.now();
-      this.micBtn.textContent = "\u23F9";
-      this.setMicLook("recording");
-      this.statusEl.textContent = "\u5F55\u97F3\u4E2D... \u70B9\u51FB\u505C\u6B62";
-      this.plugin.setStatusBar("\u{1F399} \u5F55\u97F3\u4E2D...", true);
-      document.addEventListener("visibilitychange", this.onVisibilityChange);
-      this.startDurationTimer();
     } catch (err) {
-      new import_obsidian7.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err}`);
+      new import_obsidian7.Notice(`\u65E0\u6CD5\u542F\u52A8\u9EA6\u514B\u98CE: ${err instanceof Error ? err.message : err}`);
+      this.resetAll();
+      return;
     }
+    if (this.state !== "starting") {
+      this.recorder.cancel();
+      return;
+    }
+    this.state = "recording";
+    this.recordStartTime = Date.now();
+    this.setMicLook("recording");
+    this.micBtn.setAttribute("aria-label", "\u505C\u6B62\u5F55\u97F3");
+    this.statusEl.textContent = "\u6B63\u5728\u5F55\u97F3\uFF0C\u518D\u70B9\u4E00\u6B21\u7ED3\u675F";
+    this.plugin.setStatusBar("\u{1F399} \u5F55\u97F3\u4E2D...", true);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
+    this.startDurationTimer();
   }
   async stopRecording() {
     this.state = "stt";
-    this.micBtn.textContent = "\u23F3";
     this.setMicLook("busy");
-    this.micBtn.setAttr("disabled", "true");
-    this.statusEl.textContent = "\u8BC6\u522B\u4E2D...";
+    this.micBtn.disabled = true;
+    this.micBtn.setAttribute("aria-label", "\u6B63\u5728\u8BC6\u522B");
+    this.statusEl.textContent = "\u6B63\u5728\u628A\u5F55\u97F3\u8F6C\u6210\u6587\u5B57\u2026";
     this.cleanupDurationTimer();
     let audioData;
     try {
@@ -1692,8 +1787,24 @@ var _FloatingRecorder = class _FloatingRecorder {
     const context = this.noteContext;
     const insertion = this.insertedStart && this.insertedEnd ? { start: this.insertedStart, end: this.insertedEnd, text: this.insertedRaw || rawText } : null;
     this.state = "polishing";
+    this.plugin.setStatusBar("\u2728 \u6DA6\u8272\u4E2D...", false);
     new import_obsidian7.Notice("\u23F3 \u6DA6\u8272\u4E2D...");
     try {
+      await this.polishAndWrite(rawText, noteFile, insertion, markdown, needTitle, context);
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      console.error("\u6DA6\u8272\u5931\u8D25:", reason);
+      new import_obsidian7.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
+    } finally {
+      const now = this.state;
+      if (now !== "recording" && now !== "starting") {
+        this.plugin.setStatusBar("\u{1F399} \u5F85\u547D", false);
+      }
+    }
+  }
+  /** 请求润色并把结果写回笔记或编辑器 */
+  async polishAndWrite(rawText, noteFile, insertion, markdown, needTitle, context) {
+    {
       const result = await polishText(
         this.plugin.settings,
         rawText,
@@ -1751,10 +1862,6 @@ var _FloatingRecorder = class _FloatingRecorder {
         }
       }
       await this.copyPolishedToClipboard(result.polished);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      console.error("\u6DA6\u8272\u5931\u8D25:", reason);
-      new import_obsidian7.Notice(`\u6DA6\u8272\u672A\u5B8C\u6210\uFF0C\u5DF2\u4FDD\u7559\u8BC6\u522B\u539F\u6587\uFF1A${reason}`, 6e3);
     }
   }
   /** 把笔记里的原文替换为润色结果；笔记里找不到原文时退回到剪贴板 */
@@ -1807,7 +1914,9 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    if (target.isContentEditable) {
+    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
+    const inMarkdownView = !!view && (this.isInsideView(view, target) || !isTextEntry(target));
+    if (target.isContentEditable && !inMarkdownView) {
       const sel = window.getSelection();
       if (sel) {
         target.focus();
@@ -1832,8 +1941,7 @@ var _FloatingRecorder = class _FloatingRecorder {
       this.close();
       return;
     }
-    const view = this.plugin.app.workspace.getActiveViewOfType(import_obsidian7.MarkdownView);
-    if (view) {
+    if (inMarkdownView) {
       const editor = view.editor;
       const cursor = editor.getCursor();
       const prefix = cursor.ch > 0 ? "\n\n" : "";
@@ -1848,6 +1956,14 @@ var _FloatingRecorder = class _FloatingRecorder {
     }
     new import_obsidian7.Notice("\u274C \u627E\u4E0D\u5230\u53EF\u63D2\u5165\u7684\u4F4D\u7F6E\uFF0C\u8BF7\u628A\u5149\u6807\u653E\u5728\u8F93\u5165\u6846\u4E2D\u518D\u8BD5");
     this.close();
+  }
+  /** 目标元素是否在当前这篇笔记的界面里 */
+  isInsideView(view, target) {
+    try {
+      return !!view.containerEl && view.containerEl.contains(target);
+    } catch (e) {
+      return false;
+    }
   }
   /** 笔记模式：创建新笔记（含润色文字 + 录音音频），不会删除任何已有文件 */
   async createNoteWithAudio(text) {
@@ -1930,15 +2046,19 @@ ${text}
   /** 让模式按钮显示当前模式 */
   updateModeButton() {
     if (this.mode === "note") {
-      this.modeBtn.textContent = "\u{1F3B5}";
+      (0, import_obsidian7.setIcon)(this.modeIconEl, "file-text");
+      this.modeLabelEl.textContent = "\u7B14\u8BB0";
       this.modeBtn.title = "\u7B14\u8BB0\u6A21\u5F0F\uFF1A\u65B0\u5EFA .md \u7B14\u8BB0\u5E76\u4FDD\u5B58\u5F55\u97F3\uFF08\u70B9\u51FB\u5207\u6362\u4E3A\u63D2\u5165\u6A21\u5F0F\uFF09";
+      this.modeBtn.setAttribute("aria-label", this.modeBtn.title);
     } else {
-      this.modeBtn.textContent = "\u{1F4DD}";
+      (0, import_obsidian7.setIcon)(this.modeIconEl, "pencil");
+      this.modeLabelEl.textContent = "\u63D2\u5165";
       this.modeBtn.title = "\u63D2\u5165\u6A21\u5F0F\uFF1A\u6587\u5B57\u653E\u5230\u5149\u6807\u4F4D\u7F6E\uFF08\u70B9\u51FB\u5207\u6362\u4E3A\u7B14\u8BB0\u6A21\u5F0F\uFF09";
+      this.modeBtn.setAttribute("aria-label", this.modeBtn.title);
     }
   }
   idleStatusText() {
-    return this.mode === "note" ? "\u7B14\u8BB0\u6A21\u5F0F\uFF1A\u65B0\u5EFA .md \u7B14\u8BB0" : "\u70B9\u51FB\u5F55\u97F3";
+    return this.mode === "note" ? "\u5F55\u97F3\u4F1A\u8F6C\u6210\u6587\u5B57\uFF0C\u6DA6\u8272\u540E\u5B58\u6210\u4E00\u7BC7\u65B0\u7B14\u8BB0\uFF0C\u5E76\u4FDD\u7559\u5F55\u97F3" : "\u5F55\u97F3\u4F1A\u8F6C\u6210\u6587\u5B57\uFF0C\u6DA6\u8272\u540E\u5199\u5230\u5149\u6807\u6240\u5728\u7684\u4F4D\u7F6E";
   }
   // ── 配置检查 ────────────────────────────────
   /** 在录音条上循环切换润色风格 */
@@ -1960,22 +2080,23 @@ ${text}
     const label = this.polishStyleLabel(style);
     this.styleBtn.textContent = label;
     this.styleBtn.title = `\u6DA6\u8272\u98CE\u683C\uFF1A${label}\uFF08\u70B9\u51FB\u5207\u6362\uFF09`;
+    this.styleBtn.setAttribute("aria-label", this.styleBtn.title);
   }
   checkConfig() {
     const s = this.plugin.settings;
     if (!s) {
+      this.statusEl.textContent = "\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5";
       new import_obsidian7.Notice("\u63D2\u4EF6\u8BBE\u7F6E\u5C1A\u672A\u52A0\u8F7D\u5B8C\u6210\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5");
-      this.close();
       return false;
     }
     if (!isSTTConfigReady(s)) {
+      this.statusEl.textContent = "\u8FD8\u6CA1\u6709\u914D\u7F6E\u8BED\u97F3\u8BC6\u522B\u670D\u52A1\uFF0C\u8BF7\u5230\u8BBE\u7F6E\u91CC\u586B\u5199";
       new import_obsidian7.Notice(getSTTConfigHint(s));
-      this.close();
       return false;
     }
     if (!isLLMConfigReady(s)) {
+      this.statusEl.textContent = "\u8FD8\u6CA1\u6709\u914D\u7F6E\u6DA6\u8272\u7528\u7684\u6A21\u578B\uFF0C\u8BF7\u5230\u8BBE\u7F6E\u91CC\u586B\u5199";
       new import_obsidian7.Notice(getLLMConfigHint(s));
-      this.close();
       return false;
     }
     return true;
@@ -1987,66 +2108,132 @@ ${text}
   clientY(e) {
     return "touches" in e ? e.touches[0].clientY : e.clientY;
   }
+  /** 按下的是不是按钮（按钮上的点击有各自的作用，不当作拖动） */
+  isOnButton(target) {
+    const el = target;
+    if (!el || typeof el.closest !== "function") {
+      return (el == null ? void 0 : el.tagName) === "BUTTON";
+    }
+    return el.closest("button") !== null;
+  }
   onDragStart(e) {
-    if (e.target.tagName === "BUTTON")
+    if (this.isOnButton(e.target))
       return;
     if ("touches" in e)
       e.preventDefault();
     this.isDragging = true;
+    this.dragMoved = false;
     this.dragStartX = this.clientX(e);
     this.dragStartY = this.clientY(e);
-    this.panelStartX = this.panelEl.offsetLeft;
-    this.panelStartY = this.panelEl.offsetTop;
-    this.panelEl.addClass("is-dragging", "is-positioned");
+    const rect = this.panelEl.getBoundingClientRect();
+    this.panelStartX = rect.left;
+    this.panelStartY = rect.top;
+    this.panelWidth = rect.width;
+    this.panelHeight = rect.height;
   }
   onDragMove(e) {
     if (!this.isDragging)
       return;
-    if ("touches" in e)
-      e.preventDefault();
     const dx = this.clientX(e) - this.dragStartX;
     const dy = this.clientY(e) - this.dragStartY;
-    this.panelEl.style.left = `${this.panelStartX + dx}px`;
-    this.panelEl.style.top = `${this.panelStartY + dy}px`;
+    if (!this.dragMoved) {
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD)
+        return;
+      this.dragMoved = true;
+      this.panelEl.addClass("is-dragging", "is-positioned");
+    }
+    if ("touches" in e)
+      e.preventDefault();
+    const pos = this.clampToScreen(
+      this.panelStartX + dx,
+      this.panelStartY + dy,
+      this.panelWidth,
+      this.panelHeight
+    );
+    this.panelEl.style.left = `${pos.left}px`;
+    this.panelEl.style.top = `${pos.top}px`;
   }
   onDragEnd() {
     if (!this.isDragging)
       return;
     this.isDragging = false;
     this.panelEl.removeClass("is-dragging");
+    if (!this.dragMoved)
+      return;
     try {
       localStorage.setItem(
         _FloatingRecorder.POSITION_KEY,
         JSON.stringify({
-          left: this.panelEl.style.left,
-          top: this.panelEl.style.top
+          left: Math.round(this.panelEl.getBoundingClientRect().left),
+          top: Math.round(this.panelEl.getBoundingClientRect().top)
         })
       );
     } catch (e) {
     }
   }
-  /** 恢复上次拖到的位置；没有记录时停在右下角（样式表里的默认定位） */
+  /** 把左上角坐标限制在窗口范围内，保证面板始终有一大部分留在屏幕里 */
+  clampToScreen(left, top, width, height) {
+    const vw = viewportWidth();
+    const vh = viewportHeight();
+    if (!Number.isFinite(vw) || !Number.isFinite(vh)) {
+      return { left, top };
+    }
+    const maxLeft = Math.max(SCREEN_MARGIN, vw - width - SCREEN_MARGIN);
+    const maxTop = Math.max(SCREEN_MARGIN, vh - height - SCREEN_MARGIN);
+    return {
+      left: Math.min(Math.max(left, SCREEN_MARGIN), maxLeft),
+      top: Math.min(Math.max(top, SCREEN_MARGIN), maxTop)
+    };
+  }
+  /** 面板被拖出屏幕或窗口变小时，把它拉回可见范围；坐标无效则回到默认角落 */
+  bringIntoView() {
+    if (!this.panelEl.hasClass("is-positioned"))
+      return;
+    const left = parseFloat(this.panelEl.style.left);
+    const top = parseFloat(this.panelEl.style.top);
+    if (!Number.isFinite(left) || !Number.isFinite(top)) {
+      this.panelEl.removeClass("is-positioned");
+      this.panelEl.style.left = "";
+      this.panelEl.style.top = "";
+      return;
+    }
+    const rect = this.panelEl.getBoundingClientRect();
+    const pos = this.clampToScreen(left, top, rect.width, rect.height);
+    this.panelEl.style.left = `${pos.left}px`;
+    this.panelEl.style.top = `${pos.top}px`;
+  }
+  /** 恢复上次拖到的位置；没有有效记录时停在右下角（样式表里的默认定位） */
   restorePosition() {
     try {
       const saved = localStorage.getItem(_FloatingRecorder.POSITION_KEY);
-      if (saved) {
-        const pos = JSON.parse(saved);
-        if (pos.left && pos.top) {
-          this.panelEl.style.left = pos.left;
-          this.panelEl.style.top = pos.top;
-          this.panelEl.addClass("is-positioned");
-          return;
-        }
-      }
+      if (!saved)
+        return;
+      const pos = JSON.parse(saved);
+      const left = toPixels(pos == null ? void 0 : pos.left);
+      const top = toPixels(pos == null ? void 0 : pos.top);
+      if (left === null || top === null)
+        return;
+      this.panelEl.style.left = `${left}px`;
+      this.panelEl.style.top = `${top}px`;
+      this.panelEl.addClass("is-positioned");
     } catch (e) {
     }
   }
-  /** 切换录音按钮的外观：idle / recording（录音中）/ busy（识别或润色中）/ interrupted（录音中断） */
+  /**
+   * 切换录音按钮的外观
+   *
+   * idle（可以录音）/ recording（录音中）/ busy（等待麦克风或识别中）/ interrupted（录音中断）
+   */
   setMicLook(look) {
     this.micBtn.removeClass("is-recording", "is-busy", "is-interrupted");
     if (look !== "idle") {
       this.micBtn.addClass(`is-${look}`);
     }
+    (0, import_obsidian7.setIcon)(
+      this.recordIconEl,
+      look === "recording" ? "square" : look === "idle" ? "mic" : "loader"
+    );
+    this.recordLabelEl.textContent = look === "idle" ? "\u5F55\u97F3" : look === "recording" ? "\u7ED3\u675F" : look === "busy" ? "\u8BC6\u522B\u4E2D" : "\u5DF2\u4E2D\u65AD";
   }
   // ── 计时器 ─────────────────────────────────
   startDurationTimer() {
@@ -2068,9 +2255,12 @@ ${text}
   resetAll() {
     this.state = "idle";
     this.createdNote = null;
-    this.micBtn.textContent = "\u{1F3A4}";
+    if (this.recorder.state !== "inactive") {
+      this.recorder.cancel();
+    }
     this.setMicLook("idle");
     this.micBtn.removeAttribute("disabled");
+    this.micBtn.setAttribute("aria-label", "\u5F00\u59CB\u5F55\u97F3");
     this.durationEl.textContent = "";
     this.cleanupDurationTimer();
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
@@ -2081,6 +2271,29 @@ ${text}
 // 位置存储 key
 _FloatingRecorder.POSITION_KEY = "vd-floating-pos";
 var FloatingRecorder = _FloatingRecorder;
+function isTextEntry(target) {
+  if (!target)
+    return false;
+  if (target.tagName === "INPUT" || target.tagName === "TEXTAREA")
+    return true;
+  return !!target.isContentEditable;
+}
+function toPixels(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value === "string") {
+    const n = parseFloat(value);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+}
+function viewportWidth() {
+  return typeof window !== "undefined" && window.innerWidth ? window.innerWidth : Number.NaN;
+}
+function viewportHeight() {
+  return typeof window !== "undefined" && window.innerHeight ? window.innerHeight : Number.NaN;
+}
 
 // src/settings.ts
 var import_obsidian9 = require("obsidian");

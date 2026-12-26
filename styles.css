@@ -6,33 +6,30 @@
 */
 
 /* ──────────────────────────────────────────────
-   浮动录音条 — 可拖动小浮窗
+   浮动录音条 — 可拖动的小面板
    ────────────────────────────────────────────── */
 
 .vd-floating-panel {
   position: fixed;
   display: none;              /* 默认隐藏，打开时加上 is-open */
+  flex-direction: column;
+  gap: 4px;
   /* 默认停在右下角；拖动过以后改为 is-positioned 的定位方式 */
   right: 24px;
   bottom: 80px;
   left: auto;
   top: auto;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
+  padding: 10px 10px 8px 12px;
   background: var(--background-primary);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 10px;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.15);
+  border-radius: var(--radius-m, 14px);
+  box-shadow: var(--shadow-s, 0 4px 18px rgba(0, 0, 0, 0.18));
   z-index: var(--layer-notice);
   cursor: grab;
   user-select: none;
-  font-size: 14px;
+  font-size: var(--font-ui-small, 13px);
   white-space: nowrap;
-}
-
-.vd-floating-panel:hover {
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+  color: var(--text-normal);
 }
 
 .vd-floating-panel.is-open {
@@ -47,134 +44,205 @@
 
 .vd-floating-panel.is-dragging {
   cursor: grabbing;
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
-/* 录音按钮的几种状态 */
-.vd-floating-mic.is-recording {
+/* 第一行：按钮 */
+.vd-floating-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ── 录音按钮（主按钮） ─────────────────────── */
+
+.vd-record {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  font-size: var(--font-ui-small, 13px);
+  font-weight: 600;
+  line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    transform 0.1s ease;
+}
+
+.vd-record:hover {
+  background: var(--interactive-accent-hover);
+}
+
+.vd-record:active {
+  transform: scale(0.97);
+}
+
+.vd-record:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.vd-record-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.vd-record-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 录音时长：只在录音时出现 */
+.vd-record-time {
+  display: none;
+  min-width: 30px;
+  font-size: var(--font-ui-smaller, 12px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  opacity: 0.9;
+}
+
+.vd-record-time:not(:empty) {
+  display: inline;
+}
+
+.vd-record.is-recording {
   background: var(--text-error);
   color: #ffffff;
 }
 
-.vd-floating-mic.is-busy {
+.vd-record.is-recording:hover {
+  background: var(--text-error);
+  filter: brightness(1.1);
+}
+
+.vd-record.is-recording .vd-record-icon {
+  animation: vd-pulse 1.2s ease-in-out infinite;
+}
+
+.vd-record.is-busy,
+.vd-record.is-interrupted {
   background: var(--interactive-accent);
+  cursor: progress;
 }
 
-.vd-floating-mic.is-interrupted {
-  background: var(--color-orange);
-}
-
-/* 录音按钮（放大以便手机端触摸） */
-.vd-floating-mic {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: none;
-  background: var(--interactive-accent);
-  color: var(--text-on-accent);
-  font-size: 18px;
+.vd-record.is-interrupted {
+  background: var(--color-orange, #e0a03a);
   cursor: pointer;
-  display: flex;
+}
+
+.vd-record.is-busy .vd-record-icon svg {
+  animation: vd-spin 1s linear infinite;
+}
+
+.vd-record:disabled {
+  opacity: 0.85;
+}
+
+@keyframes vd-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@keyframes vd-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── 工具按钮（模式、风格、润色、关闭） ───────── */
+
+.vd-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--background-modifier-border);
+}
+
+.vd-tool {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  transition: background 0.2s ease, transform 0.1s ease;
-  flex-shrink: 0;
-  padding: 0;
-  line-height: 1;
-}
-
-.vd-floating-mic:hover {
-  filter: brightness(1.15);
-}
-
-.vd-floating-mic:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-/* 模式切换按钮 */
-.vd-floating-mode {
-  width: 30px;
+  gap: 5px;
   height: 30px;
-  border-radius: 6px;
-  border: 1px solid var(--background-modifier-border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 16px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.vd-floating-mode:hover {
-  background: var(--background-modifier-border-hover);
-  color: var(--text-normal);
-}
-
-/* 润色风格按钮（显示当前风格名称，点击切换） */
-.vd-floating-style {
-  height: 30px;
+  min-width: 30px;
   padding: 0 8px;
-  border-radius: 6px;
-  border: 1px solid var(--background-modifier-border);
+  border: none;
+  border-radius: var(--radius-s, 6px);
   background: transparent;
   color: var(--text-muted);
-  font-size: 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  font-size: var(--font-ui-smaller, 12px);
   line-height: 1;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
-.vd-floating-style:hover {
-  background: var(--background-modifier-border-hover);
+.vd-tool:hover {
+  background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
 
-/* 状态文字 */
-.vd-floating-status {
-  color: var(--text-muted);
-  font-size: 13px;
-  min-width: 60px;
-  text-align: center;
+.vd-tool:focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
 }
 
-/* 录制时长 */
-.vd-floating-duration {
-  color: var(--text-accent);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  min-width: 36px;
-  text-align: right;
+.vd-tool-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+}
+
+.vd-tool-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 润色风格：带一圈细边，看起来像当前选中的标签 */
+.vd-style {
+  padding: 0 10px;
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
   font-weight: 600;
 }
 
-/* 关闭按钮（放大以便手机端触摸） */
-.vd-floating-close {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
-  border: none;
+.vd-style:hover {
+  border-color: var(--interactive-accent);
   background: transparent;
-  color: var(--text-muted);
-  font-size: 18px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  line-height: 1;
+  color: var(--interactive-accent);
 }
 
-.vd-floating-close:hover {
-  background: var(--background-modifier-border-hover);
-  color: var(--text-normal);
+/* 关闭按钮靠最右 */
+.vd-close {
+  margin-left: auto;
+}
+
+/* ── 第二行：说明文字 ───────────────────────── */
+
+.vd-floating-hint {
+  padding: 0 6px;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller, 12px);
+  line-height: 1.5;
 }
 
 /* 状态栏指示器 */
